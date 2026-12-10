@@ -1158,7 +1158,7 @@
   function dadosFicha(p, k, produtos) {
     const cfg = O.Store.config(); const dest = (cfg.consultorias || {})[k] || {}; const sg = signer(p); const loc = localDe(p); const s = p.fds.secoes || {};
     const R = [];
-    const B = [capa(k === 'pgr' ? 'Ficha de produto químico para o PGR' : 'Ficha de produto químico para o PCMSO', 'QUIM 360 | Dados para a ' + (k === 'pgr' ? 'consultoria do PGR' : 'consultoria do PCMSO') + ' | ' + nz(p.nome), p, [['Destinatário', nz(dest.nome, 'consultoria do ' + (k === 'pgr' ? 'PGR' : 'PCMSO') + ' (não cadastrada em Configurações)')], ['Situação do produto', (STATUS[p.status] || STATUS.em_analise)[0]]])];
+    const B = [capa(k === 'pgr' ? 'Ficha de produto químico para o PGR' : 'Ficha de produto químico para o PCMSO', 'QUIM 360 | Dados para a ' + (k === 'pgr' ? 'consultoria do PGR' : 'consultoria do PCMSO') + ' | ' + nz(p.nome), p, [['Destinatário', nz(dest.nome, 'consultoria do ' + (k === 'pgr' ? 'PGR' : 'PCMSO') + ' (não cadastrada em Configurações)')], ['Código da ficha', codigoFicha(p, k)], ['Situação do produto', (STATUS[p.status] || STATUS.em_analise)[0]]])];
     B.push({ t: 'p', text: 'Esta ficha reúne os dados do produto químico que a empresa homologou ou está homologando, para que a consultoria ' + (k === 'pgr' ? 'avalie o risco ocupacional, atualize o inventário de riscos e defina as medidas de prevenção do PGR' : 'avalie os agentes de risco à saúde e defina, com o médico responsável, os exames e o monitoramento do PCMSO') + '. Os dados vêm da FDS e das respostas do responsável técnico da empresa; o enquadramento final é da consultoria.' });
     B.push({ t: 'h1', text: '1 Identificação do produto' });
     B.push({ t: 'kv', rows: [['Produto', nz(p.nome)], ['Fornecedor', nz(p.fornecedor)], ['Código do fornecedor', nz(p.codigoFornecedor)], ['Registro de homologação', nz(p.dec.numero, 'ainda sem número')], ['Revisão e versão da FDS', (p.fds.dataRevisao ? fmtData(p.fds.dataRevisao) : '—') + ' | versão ' + nz(p.fds.versao)], ['Telefone de emergência do fornecedor', nz(p.emerg.telefoneFornecedor)], ['Estado físico', ({ liquido: 'Líquido', solido: 'Sólido' })[p.comp.estado] || '—'], ['pH', nz(p.fds.ph)]] });
@@ -1195,18 +1195,20 @@
       B.push({ t: 'p', small: true, text: 'A definição de exames, periodicidade e monitoramento biológico é do médico responsável pelo PCMSO. O app só entrega os dados do produto.' });
       B.push({ t: 'table', head: ['Item', 'Resposta da consultoria e do médico responsável'], widths: [38, 62], rows: [['Agente de risco à saúde considerado', ' '], ['Exames clínicos e complementares indicados', ' '], ['Periodicidade e monitoramento biológico (quando houver indicador)', ' '], ['Funções ou grupos expostos a incluir no programa', ' '], ['O PCMSO foi atualizado? Documento e data', ' '], ['Observações', ' ']], tall: true });
     }
-    B.push({ t: 'p', small: true, text: 'Os dados são da FDS do fornecedor e das respostas da empresa na homologação. Responsável pelo envio: ' + nz(sg.nome) + (sg.funcao ? ', ' + sg.funcao : '') + '. Devolver preenchido e assinado.' });
+    B.push({ t: 'p', small: true, text: 'Os dados são da FDS do fornecedor e das respostas da empresa na homologação. Responsável pelo envio: ' + nz(sg.nome) + (sg.funcao ? ', ' + sg.funcao : '') + '. Devolver o quadro de retorno preenchido, com o documento em PDF assinado, citando o código da ficha.' });
     B.push({ t: 'sign', rows: [[sg.nome, sg.funcao], ['Responsável da consultoria (nome e registro profissional)', '']] });
     return B;
   }
   // e-mail para a consultoria (o app abre o programa de e-mail; a ficha em PDF é anexada pelo usuário)
+  // código único da ficha (produto, registro e data de geração): identifica qual versão foi enviada e qual voltou
+  function codigoFicha(p, k) { const d = new Date(); const dt = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); return 'F' + k.toUpperCase() + '-' + String(p.dec.numero || 'SEM-REGISTRO').replace(/[^A-Za-z0-9]+/g, '-') + '-' + dt; }
+  // e-mail para a consultoria. Sem assinatura no fim: a do programa de e-mail do usuário fecha a mensagem.
   function emailConsultoria(p, k) {
-    const cfg = O.Store.config(); const dest = (cfg.consultorias || {})[k] || {}; const sg = signer(p); const rot = k === 'pgr' ? 'PGR' : 'PCMSO';
+    const cfg = O.Store.config(); const dest = (cfg.consultorias || {})[k] || {}; const rot = k === 'pgr' ? 'PGR' : 'PCMSO';
     const L = ['Prezados' + (dest.nome ? ' (' + dest.nome + ')' : '') + ',', '', 'Encaminho a ficha do produto químico abaixo, para avaliação no ' + rot + ' da empresa' + (cfg.organizacao ? ' (' + cfg.organizacao + ')' : '') + '.', '',
-      'PRODUTO', 'Nome: ' + nz(p.nome), 'Fornecedor: ' + nz(p.fornecedor), 'Registro de homologação: ' + nz(p.dec.numero, 'ainda sem número'), 'Frases H: ' + ((p.ghs.h || []).join(' ') || '—'), 'Uso: ' + ([p.ctx.area, p.ctx.atividade].filter(Boolean).join(' | ') || '—'), '',
-      'A ficha completa segue em anexo (PDF), com o quadro para o retorno de vocês. Peço que devolvam preenchido, com o parecer e, se houver, o documento do ' + rot + ' atualizado.', '', 'Atenciosamente,', sg.nome || '[nome]', sg.funcao + (sg.registro ? ' | ' + sg.registro : '')];
-    if (cfg.organizacao) L.push(cfg.organizacao);
-    return { para: dest.email || '', assunto: '[QUIM 360] Ficha para o ' + rot + ' | ' + nz(p.nome), corpo: L.join('\n') };
+      'PRODUTO', 'Nome: ' + nz(p.nome), 'Fornecedor: ' + nz(p.fornecedor), 'Registro de homologação: ' + nz(p.dec.numero, 'ainda sem número'), 'Frases H: ' + ((p.ghs.h || []).join(' ') || '—'), 'Uso: ' + ([p.ctx.area, p.ctx.atividade].filter(Boolean).join(' | ') || '—'), 'Código da ficha: ' + codigoFicha(p, k), '',
+      'A ficha segue em anexo, em Word. Peço que preencham o quadro de retorno (item 7) diretamente no documento, assinem e devolvam o documento em PDF assinado' + (k === 'pcmso' ? ' (com o nome e o CRM do médico responsável)' : ' (com o nome e o registro profissional do responsável)') + ', citando o código da ficha. Se houver, enviem também o ' + rot + ' atualizado.', ''];
+    return { para: dest.email || '', assunto: '[QUIM 360] Ficha para o ' + rot + ' | ' + nz(p.nome) + ' | ' + codigoFicha(p, k), corpo: L.join('\n') };
   }
   const fichaPGR = (p, produtos) => dadosFicha(p, 'pgr', produtos);
   const fichaPCMSO = (p, produtos) => dadosFicha(p, 'pcmso', produtos);
@@ -1237,5 +1239,5 @@
     return B;
   }
 
-  O.Docs = { emailConsultoria, fichaPGR, fichaPCMSO, controleConsultorias, linhasConsultorias, dossieLocal, dossieTerminal, listaInspecao, planoImplantacao, prontidaoGranel, compatTanque, vencimentos, vencimentosDoc, listaAcoesLocal, emailAcoesLocal, listaAcoes, emailAcoes, filaDoc, cenariosDoc, cenariosDoProduto, criterioRisco, analiseRiscoLocal, checklistLocal, signer, inventarioLocal, STATUS, analiseFds, quadroCompat, planoAcao, relatorio, fichaEmergencia, rotulagem, envelope, treinamento, solicitacaoFornecedor, fmtData, linkRegistro, agrupaP };
+  O.Docs = { codigoFicha, emailConsultoria, fichaPGR, fichaPCMSO, controleConsultorias, linhasConsultorias, dossieLocal, dossieTerminal, listaInspecao, planoImplantacao, prontidaoGranel, compatTanque, vencimentos, vencimentosDoc, listaAcoesLocal, emailAcoesLocal, listaAcoes, emailAcoes, filaDoc, cenariosDoc, cenariosDoProduto, criterioRisco, analiseRiscoLocal, checklistLocal, signer, inventarioLocal, STATUS, analiseFds, quadroCompat, planoAcao, relatorio, fichaEmergencia, rotulagem, envelope, treinamento, solicitacaoFornecedor, fmtData, linkRegistro, agrupaP };
 })(window.O360 = window.O360 || {});

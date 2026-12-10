@@ -25,7 +25,7 @@ Decisões do responsável do projeto, por tema. Cada item diz o que foi decidido
 
 ## Cadastro e envio
 - Produto novo só entra na lista de produtos quando a análise é iniciada (nome, FDS ou outro dado); abrir "Nova homologação" e sair não cria cadastro.
-- E-mail às consultorias com a ficha em PDF anexada: arquivo .eml (rascunho no Outlook), porque o mailto: não aceita anexo.
+- E-mail às consultorias com a ficha em **Word** anexada (editável): arquivo .eml (rascunho no Outlook), porque o mailto: não aceita anexo. A consultoria preenche o quadro de retorno, assina e devolve em PDF assinado. O texto não leva assinatura do app (a do Outlook fecha a mensagem; marca `_MailAutoSig` no fim). O PDF devolvido **não é guardado no app** (pesaria o banco e as cópias): fica no sistema de documentos da empresa, e o app registra a referência. Cada ficha tem código único.
 
 ## Identidade do app
 - Outros clientes podem usar o app com a **própria logo** (menu, início, documentos). O crédito de autoria "Desenvolvido por Orbit 360 Consultoria" permanece, discreto, sem a logo da Orbit 360.
