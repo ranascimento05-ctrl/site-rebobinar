@@ -134,6 +134,27 @@
     U.salvarJa(p); U.toast('Seção ' + n + ' incluída e FDS analisada de novo.'); rerender && rerender();
   }
 
+  // densidade sugerida pela Seção 9 da FDS, em kg/L (g/cm³ e g/mL valem o mesmo; kg/m³ divide por 1000)
+  function densidadeFds(p) {
+    const t = (p.fds && p.fds.secoes && p.fds.secoes[9]) || '';
+    const m = String(t).match(/densidade(?:\s+relativa)?[^\d\n]{0,40}(\d+(?:[.,]\d+)?)\s*(kg\/m[³3]|kg\/l|kg\/dm[³3]|g\/cm[³3]|g\/ml|g\/l)?/i);
+    if (!m) return null;
+    let v = parseFloat(m[1].replace(',', '.')); const un = (m[2] || '').toLowerCase();
+    if (/kg\/m/.test(un) || /g\/l$/.test(un)) v = v / 1000;
+    return v > 0.1 && v < 5 ? Math.round(v * 1000) / 1000 : null;
+  }
+
+  // etapa em que um ponto levantado pela avaliação se resolve (pelo número citado no texto ou pelo assunto)
+  function etapaDoTexto(p, t) {
+    const vis = visiveis(p); const T = String(t || '');
+    const m = T.match(/etapa\s+(\d+)/i);
+    if (m) { const sid = ORDER.find((x) => TITLES[x] && TITLES[x][0].startsWith(m[1] + ' ')); if (sid && vis.includes(sid)) return sid; }
+    if (/cobertura do PGR|Parecer formal de Higiene|PGR \/ Inventário|dosimetria|Avaliação quantitativa/i.test(T)) return 'pgr';
+    if (/FDS fora da ABNT|FDS desatualizada/i.test(T)) return 'fds';
+    if (/Quantidade a armazenar|quantidade-limite|Quantidade máxima/i.test(T)) return 'compat';
+    return null;
+  }
+
   function fdsPanel(p, rerender) {
     const ta = h('textarea', { rows: 8, placeholder: 'Cole aqui o texto completo da FDS (seções 1 a 16) ou carregue um arquivo .txt ou .pdf.' });
     ta.value = p.fds.texto || '';
@@ -663,12 +684,28 @@
           const tab = h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Perigo', 'Limite fora de armazém', 'Acima do limite'].map((x) => h('th', {}, x)))), h('tbody', {}, lims.map((l) => h('tr', {}, h('td', {}, l.rotulo), h('td', {}, l.limite), h('td', {}, l.acima)))));
           w.appendChild(h('div', { class: 'sug' }, h('h4', {}, 'Quantidades-limite da NBR 17160 (Tabela 1)'), h('p', { class: 'small' }, 'Quantidade agregada permitida fora de armazéns e seções da norma que passam a valer acima do limite.'), tab, h('p', { class: 'small' }, 'Também vale: ' + O.NBR17160.LIMITE_GERAL.rotulo + ', ' + O.NBR17160.LIMITE_GERAL.limite + '.')));
         }
-        w.appendChild(U.q('', 'Este produto já está no terminal agora?'));
-        w.appendChild(U.radio(p, 'estoqueAgora', [{ v: true, label: 'Sim, já está no terminal', hint: 'Informe abaixo a quantidade que está lá. Ao homologar, o app registra a entrada no estoque do local e passa a considerá-lo nos cálculos.' }, { v: false, label: 'Não, ainda não', hint: 'Só homologa. O produto não entra nos cálculos do local até você registrar a entrada (página do produto).' }], { onChange: api.rerender }));
-        const boxQ = h('div');
-        const drawQ = () => { boxQ.innerHTML = ''; if (loc && p.comp.qtdKg !== '' && p.comp.qtdKg != null) boxQ.appendChild(O.Views.gatilhos(E.gatilhosLocal(loc, S.produtos(), p), 'Quantidades-limite em ' + loc.nome)); };
-        w.appendChild(U.input(p, 'comp.qtdKg', { type: 'number', label: (p.estoqueAgora === true ? 'Quantidade que está no terminal' : 'Quantidade a armazenar no local') + ' (kg; gases em L)', hint: 'Massa líquida. Inflamáveis: volume nominal da embalagem (6.2.8). Com ela, o app soma o que já está no local e aponta as seções da NBR 17160 que passam a valer.', onInput: drawQ }));
-        drawQ(); w.appendChild(boxQ);
+        // estoque: só insumos. A carga do terminal (granel ou embalada) tem controle em outro sistema e fica fora do app.
+        if (E.controlaEstoque(p)) {
+          p.unidade = p.unidade === 'L' ? 'L' : 'kg';
+          if (p.comp.qtd == null && p.comp.qtdKg !== '' && p.comp.qtdKg != null) p.comp.qtd = p.comp.qtdKg; // registro antigo, em kg
+          w.appendChild(U.q('', 'Este produto já está no terminal agora?'));
+          w.appendChild(U.radio(p, 'estoqueAgora', [{ v: true, label: 'Sim, já está no terminal', hint: 'Informe abaixo a quantidade que está lá. Ao homologar, o app registra a entrada no estoque do local e passa a considerá-lo nos cálculos.' }, { v: false, label: 'Não, ainda não', hint: 'Informe a quantidade prevista. O produto só entra nos cálculos do local quando você registrar a entrada (página do produto).' }], { onChange: api.rerender }));
+          const boxQ = h('div'); const eq = h('p', { class: 'small', style: 'margin:2px 0 8px' });
+          const drawQ = () => { boxQ.innerHTML = ''; if (loc && p.comp.qtdKg !== '' && p.comp.qtdKg != null) boxQ.appendChild(O.Views.gatilhos(E.gatilhosLocal(loc, S.produtos(), p), 'Quantidades-limite em ' + loc.nome)); };
+          const sincQtd = () => { const kg = E.paraKg(p, p.comp.qtd); p.comp.qtdKg = kg == null ? '' : Math.round(kg * 100) / 100; U.salvar(p); };
+          const drawEq = () => {
+            const kg = E.paraKg(p, p.comp.qtd); const l = E.paraLitros(p, p.comp.qtd);
+            eq.textContent = p.comp.qtd === '' || p.comp.qtd == null ? '' : E.unidadeDe(p) === 'kg' ? (l == null ? 'Sem densidade, o volume não é calculado.' : 'Equivale a ' + (Math.round(l * 100) / 100).toLocaleString('pt-BR') + ' L.') : (kg == null ? 'Informe a densidade para converter em massa (necessária aos limites da NBR 17160).' : 'Equivale a ' + (Math.round(kg * 100) / 100).toLocaleString('pt-BR') + ' kg.');
+          };
+          const dFds = densidadeFds(p);
+          w.appendChild(h('div', { class: 'grid g3' },
+            U.select(p, 'unidade', [['kg', 'Quilograma (kg)'], ['L', 'Litro (L)']], { label: 'Unidade de controle do estoque', empty: false, onChange: () => { sincQtd(); api.rerender(); } }),
+            U.input(p, 'densidade', { type: 'number', label: 'Densidade (kg/L)' + (p.unidade === 'L' ? ': obrigatória' : ': opcional'), hint: dFds ? 'A FDS indica ' + String(dFds).replace('.', ',') + ' (confira na Seção 9). Converte kg em L e L em kg.' : 'Seção 9 da FDS. Converte kg em L e L em kg.', onInput: () => { sincQtd(); drawEq(); drawQ(); } }),
+            U.input(p, 'comp.qtd', { type: 'number', label: (p.estoqueAgora === true ? 'Quantidade que está no terminal' : 'Quantidade a armazenar no local') + ' (' + E.unidadeDe(p) + ')', hint: 'Com ela, o app soma o que já está no local e aponta as seções da NBR 17160 que passam a valer (a norma conta massa líquida; inflamáveis, o volume nominal da embalagem, 6.2.8).', onInput: () => { sincQtd(); drawEq(); drawQ(); } })));
+          if (dFds && !E.densidadeDe(p)) w.appendChild(h('div', { class: 'row', style: 'margin-bottom:6px' }, h('button', { class: 'btn sm ghost', onclick: () => { p.densidade = dFds; sincQtd(); U.salvarJa(p); api.rerender(); } }, 'Usar a densidade da FDS (' + String(dFds).replace('.', ',') + ' kg/L)')));
+          drawEq(); w.appendChild(eq);
+          drawQ(); w.appendChild(boxQ);
+        } else w.appendChild(h('p', { class: 'small' }, 'Carga do terminal: o controle de estoque deste produto é feito em outro sistema, fora do app. Ele não entra no estoque nem nos cálculos de quantidade de um local.'));
         const boxC = h('div'); const drawC = () => { boxC.innerHTML = ''; if (loc) boxC.appendChild(O.Views.contencao(loc, p)); };
         if (loc) {
           const hl = { l: loc };
@@ -706,8 +743,14 @@
         if (p.comp.localOk === 'sim' && p.comp._motor === 'conflito' && !p.comp.observacoes.trim()) e.push('Justifique a divergência em relação ao motor de segregação.');
         if (p.comp.localOk === 'insuficiente') e.push('Informação insuficiente: registre a pendência e solicite complemento ao fornecedor.');
         if (!(p.comp.controles || []).length) e.push('Responda 11.3 (marque "Nenhum controle adicional" se for o caso).');
-        if (p.estoqueAgora === true && p.armazenamento !== 'granel' && (p.comp.qtdKg === '' || p.comp.qtdKg == null)) e.push('Informe a quantidade que está no terminal (ou marque que o produto ainda não está lá).');
-        if (p.estoqueAgora === true && p.armazenamento !== 'granel' && !p.ctx.localId) e.push('Escolha o local de armazenamento (etapa "Onde será usado e armazenado") para registrar o estoque.');
+        if (E.controlaEstoque(p)) {
+          if (p.estoqueAgora !== true && p.estoqueAgora !== false) e.push('Responda se o produto já está no terminal.');
+          if (!(Number(p.comp.qtd) > 0)) e.push('Informe a quantidade (' + E.unidadeDe(p) + ') que está ou será armazenada no local.');
+          if (E.unidadeDe(p) === 'L' && !E.densidadeDe(p)) e.push('Informe a densidade (kg/L): ela converte o volume em massa para os limites da NBR 17160.');
+          if (!p.ctx.localId) e.push('Escolha o local de armazenamento (etapa "Onde será usado e armazenado").');
+          const sal = E.saldoEstoque(p);
+          if (sal.qtd > 0 && sal.localId && p.ctx.localId && sal.localId !== p.ctx.localId) e.push('O produto já tem estoque em "' + ((S.local(sal.localId) || {}).nome || 'outro local') + '". Cada produto fica em um único local: dê saída total lá antes de mudar o local, ou mantenha o local.');
+        }
         return e;
       },
     },
@@ -755,13 +798,16 @@
         const st = D.STATUS[av.sugestao] || D.STATUS.em_analise;
         w.appendChild(U.alert(st[1], 'Resultado da análise: ' + st[0], av.reprovacoes.concat(av.pendencias, av.condicionantes).length ? av.reprovacoes.concat(av.pendencias, av.condicionantes) : 'Nenhum impedimento registrado.'));
         av.alertas.forEach((a) => w.appendChild(U.alert('warn', 'Alerta', a)));
+        // atalhos para as etapas onde cada ponto se resolve
+        { const alvos = []; av.reprovacoes.concat(av.pendencias, av.condicionantes, av.alertas).forEach((t) => { const sid = etapaDoTexto(p, t); if (sid && !alvos.includes(sid)) alvos.push(sid); });
+          if (alvos.length) w.appendChild(h('div', { class: 'row', style: 'margin:6px 0 10px' }, h('span', { class: 'small' }, 'Resolver na etapa:'), alvos.map((sid) => h('button', { class: 'btn sm ghost', onclick: () => api.ir(sid) }, TITLES[sid][0])))); }
         if (p.sim.encerrada) w.appendChild(U.alert('warn', 'Via simplificada encerrada', p.sim.divergencia));
         const autoIds = visiveis(p).filter((x) => p.autoConf[x] && p.confirmadas[x]);
         if (autoIds.length) w.appendChild(h('div', { class: 'card' }, h('h3', {}, 'Revise o que a análise da FDS preencheu'), h('p', { class: 'small' }, 'A decisão confirma estas respostas. Abra qualquer etapa para corrigir.'),
           h('table', { class: 't' }, h('tbody', {}, autoIds.map((x) => h('tr', {}, h('td', {}, TITLES[x][0].replace(/^\d+ /, '')), h('td', {}, O.Auto.resumo(p, x)), h('td', {}, h('button', { class: 'btn sm ghost', onclick: () => api.ir(x) }, 'Revisar'))))))));
         const opts = [{ v: 'sim', label: av.sugestao === 'condicionado' ? 'Sim, com condicionantes' : 'Sim, homologar', hint: 'Gera relatório, cadastro e QR Code' }, { v: 'nao', label: 'Não homologar', hint: 'Informar justificativa técnica ou legal' }, { v: 'pendente', label: 'Manter pendente', hint: 'Aguardar fornecedor ou parecer' }];
         w.appendChild(U.radio(p, 'dec.valor', opts, { onChange: api.rerender }));
-        if (p.armazenamento !== 'granel') w.appendChild(h('p', { class: 'small' }, p.estoqueAgora === true ? 'Estoque: ao homologar, o app registra a entrada de ' + String(p.comp.qtdKg === '' || p.comp.qtdKg == null ? '(quantidade não informada)' : p.comp.qtdKg) + ' kg em ' + ((S.local(p.ctx.localId) || {}).nome || 'local não definido') + ' e passa a considerá-lo nos cálculos do local.' : 'Estoque: o produto não entra nos cálculos do local até você registrar a entrada (página do produto, cartão Estoque no terminal).'));
+        if (E.controlaEstoque(p)) w.appendChild(h('p', { class: 'small' }, p.estoqueAgora === true ? 'Estoque: ao homologar, o app registra a entrada de ' + String(p.comp.qtd === '' || p.comp.qtd == null ? '(quantidade não informada)' : p.comp.qtd) + ' ' + E.unidadeDe(p) + ' em ' + ((S.local(p.ctx.localId) || {}).nome || 'local não definido') + ' e passa a considerá-lo nos cálculos do local.' : 'Estoque: o produto não entra nos cálculos do local até você registrar a entrada (página do produto).'));
         { const alt = O.Views.alternativasCard(p, false); if (alt) w.appendChild(alt); }
         if (p.dec.valor === 'sim' && (av.reprovacoes.length || av.pendencias.length || (av.gatilhos || []).length)) w.appendChild(U.alert('warn', 'Decisão do responsável técnico', 'O app sinaliza ' + (av.gatilhos || []).concat(av.reprovacoes, av.pendencias).length + ' ponto(s) que normalmente impediriam a homologação, mas não bloqueia. Registre abaixo a justificativa técnica e as condições. Os pontos em aberto viram condicionantes e ações do plano.'));
         if (p.dec.valor === 'nao' && !p.dec.justificativa) { p.dec.justificativa = av.reprovacoes.join(' '); }
@@ -786,9 +832,12 @@
           p.status = (av.sugestao === 'condicionado' || av.pendencias.length || av.reprovacoes.length || (av.gatilhos || []).length) ? 'condicionado' : 'homologado';
         }
         // estoque informado na etapa 11: o app adota a quantidade que está no terminal
-        if (['homologado', 'condicionado'].includes(p.status) && p.estoqueAgora === true && p.armazenamento !== 'granel' && p.ctx.localId && p.comp.qtdKg !== '' && p.comp.qtdKg != null) {
-          if (!E.emEstoque(p)) E.registrarEntrada(p, { localId: p.ctx.localId, qtdKg: p.comp.qtdKg, resp: D.signer(p).nome, obs: 'Registrado na homologação' });
-          else if (Number(p.estoque.qtdKg) !== Number(p.comp.qtdKg)) E.registrarAjuste(p, { qtdKg: p.comp.qtdKg, resp: D.signer(p).nome, obs: 'Ajustado na homologação' });
+        if (['homologado', 'condicionado'].includes(p.status) && p.estoqueAgora === true && E.controlaEstoque(p) && p.ctx.localId && Number(p.comp.qtd) > 0) {
+          const sal = E.saldoEstoque(p);
+          try {
+            if (!(sal.qtd > 0)) E.registrarEntrada(p, { localId: p.ctx.localId, qtd: p.comp.qtd, resp: D.signer(p).nome, obs: 'Registrado na homologação' });
+            else if (Number(sal.qtd) !== Number(p.comp.qtd)) E.registrarAjuste(p, { qtd: p.comp.qtd, resp: D.signer(p).nome, obs: 'Ajustado na homologação' });
+          } catch (err) { U.toast(err.message); }
         }
         p.dec.data = new Date().toISOString();
         if (['homologado', 'condicionado'].includes(p.status) && !p.dec.numero) p.dec.numero = S.proximoNumero();
@@ -898,11 +947,21 @@
       const erros = h('div', { id: 'erros' });
       const autoIds = vis.filter((x) => p.autoConf[x] && p.confirmadas[x] && x !== cur);
       const banner = autoIds.length && cur !== 'decisao' ? U.alert('ok', autoIds.length + ' etapa(s) preenchida(s) pela análise da FDS', autoIds.map((x) => TITLES[x][0].replace(/^\d+ /, '') + ': ' + O.Auto.resumo(p, x)).filter(Boolean)) : null;
-      const body = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', {}, TITLES[cur][0]), h('span', { class: 'spacer' }), U.statusBadge(p.status)), banner, h('div', {}, def.render(p, api)), erros);
+      const volta = p._volta && p._volta.sid === cur ? U.alert('crit', 'Voltamos a esta etapa: falta responder antes de decidir', p._volta.faltas) : null;
+      if (p._volta && p._volta.sid === cur) delete p._volta;
+      const body = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', {}, TITLES[cur][0]), h('span', { class: 'spacer' }), U.statusBadge(p.status)), volta, banner, h('div', {}, def.render(p, api)), erros);
       const idx = vis.indexOf(cur);
       const nav = h('div', { class: 'row', style: 'margin-top:12px' },
         idx > 0 ? h('button', { class: 'btn ghost', onclick: () => { p.etapa = vis[idx - 1]; draw(); window.scrollTo(0, 0); } }, 'Voltar') : null, h('span', { class: 'spacer' }),
         cur === 'saida' ? h('a', { class: 'btn', href: '#/produto/' + p.id }, 'Concluir e abrir o registro') : h('button', { class: 'btn', onclick: () => {
+          // na decisão, qualquer etapa anterior que tenha ficado sem resposta obrigatória é reaberta automaticamente
+          if (cur === 'decisao') {
+            for (const sid of vis.slice(0, vis.indexOf('decisao'))) {
+              if (sid === 'fds0' || !STEPS[sid] || !STEPS[sid].validar) continue;
+              const faltas = STEPS[sid].validar(p);
+              if (faltas.length) { delete p.confirmadas[sid]; delete p.autoConf[sid]; p.etapa = sid; p._volta = { sid, faltas }; U.salvarJa(p); draw(); window.scrollTo(0, 0); return; }
+            }
+          }
           const errs = def.validar(p);
           if (errs.length) { erros.innerHTML = ''; erros.appendChild(U.alert('crit', 'Antes de avançar', errs)); erros.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
           const r = confirmar(p, cur, false);

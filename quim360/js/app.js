@@ -11,9 +11,10 @@
   function shell() {
     root.innerHTML = '';
     side = h('aside', { class: 'side', id: 'side' },
-      h('a', { class: 'brand', href: '#/', style: 'text-decoration:none', 'aria-label': 'QUIM 360 | Orbit 360' }, h('span', { html: O.Pic.wordmark(76) }), h('div', {}, h('b', {}, 'QUIM 360'), h('span', {}, 'Produtos químicos'))),
+      h('a', { class: 'brand', href: '#/', style: 'text-decoration:none', 'aria-label': 'QUIM 360' }, h('span', { class: 'brand-logo', html: O.Logo.marcaApp(76) }), h('div', {}, h('b', {}, 'QUIM 360'), h('span', { class: 'brand-sub' }, 'Produtos químicos'))),
       h('nav', { class: 'nav', 'aria-label': 'Principal' }, NAV.map((n) => (n === '-' ? h('div', { class: 'sep' }) : h('a', { href: n[0], 'data-h': n[0] }, U.icon(n[2]), n[1])))),
-      h('p', { class: 'small', style: 'padding:12px 8px' }, 'Os dados ficam neste navegador. Exporte em Configurações para backup.'));
+      h('p', { class: 'small', style: 'padding:12px 8px 2px' }, 'Os dados ficam neste navegador. Exporte em Configurações para backup.'),
+      h('p', { class: 'small', style: 'padding:0 8px 12px;opacity:.6;font-size:11px' }, O.Logo.CREDITO));
     main = h('main', { class: 'main', id: 'main' });
     root.appendChild(h('div', { class: 'app' }, side, main));
     root.appendChild(h('button', { class: 'btn ghost menu-btn', 'aria-label': 'Abrir menu', onclick: () => side.classList.toggle('open') }, U.icon('menu')));
@@ -52,7 +53,8 @@
     // contador de itens vencidos ao lado de Painel
     try { const n = O.Docs.vencimentos(O.Store.produtos(), O.Store.locais()).filter((i) => i.nivel === 'vencido').length; const lk = side.querySelector('a[data-h="#/painel"]'); if (lk) { const x = lk.querySelector('.cnt'); if (x) x.remove(); if (n) lk.appendChild(h('span', { class: 'cnt', title: n + ' item(ns) vencido(s)' }, String(n))); } } catch (e) { /* contador é opcional */ }
     window.scrollTo(0, 0);
-    document.title = 'QUIM 360 | Orbit 360';
+    { const lg = O.Logo.atual(); const c = O.Store.config(); document.title = 'QUIM 360 | ' + (lg.custom ? (c.organizacao || 'Gestão de produtos químicos') : 'Orbit 360');
+      const bl = side.querySelector('.brand-logo'); if (bl) bl.innerHTML = O.Logo.marcaApp(76); }
   }
   O.route = route;
   window.addEventListener('hashchange', route);

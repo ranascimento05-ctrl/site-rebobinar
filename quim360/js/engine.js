@@ -15,7 +15,7 @@
       nome: '', fornecedor: '', codigoFornecedor: '',
       assina: { nome: '', registro: '', funcao: '' },
       cpa: { semToxAguda: false, semAmbiental: false, biodegradavel: false, ensaio: '' },
-      estoque: { ativo: false, localId: '', qtdKg: '', desde: '' }, movs: [], estoqueAgora: null,
+      estoque: { ativo: false, localId: '', qtd: 0, qtdKg: '', desde: '' }, movs: [], estoqueAgora: null, unidade: 'kg', densidade: '',
       natureza: '', armazenamento: '', cmr: { justificativa: '', alternativas: '', controles: [], controlesOk: false },
       finalidade: '', aplicacao: '',
       lista: { naLista: null, numero: '' },
@@ -471,33 +471,71 @@
 
   // ---------- Estoque: só o que está armazenado ou em uso agora entra nos cálculos do local; o resto fica no histórico ----------
   // Regra estrita: só conta o que teve entrada registrada. Produto sem o campo (registro antigo) não está em estoque.
-  function emEstoque(p) { return !!(p.estoque && p.estoque.ativo); }
+  // O estoque só é controlado para insumos (aditivos, produtos de operação e manutenção). A carga do terminal (granel ou embalada)
+  // não entra: o controle dela é de outro sistema.
+  function controlaEstoque(p) { return p.natureza !== 'carga' && p.armazenamento !== 'granel'; }
+  function emEstoque(p) { return !!(p.estoque && p.estoque.ativo) && controlaEstoque(p); }
   function estoqueAtivo(produtos) { return homologados(produtos).filter(emEstoque); }
   const hoje = () => new Date().toISOString().slice(0, 10);
   function addMov(p, m) { p.movs = p.movs || []; p.movs.push(Object.assign({ id: O.Store.uid('mov'), data: hoje(), resp: '', obs: '' }, m)); }
+  // unidade de controle (kg ou L) e densidade (kg/L) servem para converter entre massa e volume
+  function unidadeDe(p) { return p.unidade === 'L' ? 'L' : 'kg'; }
+  function densidadeDe(p) { const d = parseFloat(String(p.densidade == null ? '' : p.densidade).replace(',', '.')); return d > 0 ? d : null; }
+  function paraKg(p, qtd, un) { const q = numQtd(qtd); if (q == null) return null; un = un || unidadeDe(p); if (un === 'kg') return q; const d = densidadeDe(p); return d ? q * d : null; }
+  function paraLitros(p, qtd, un) { const q = numQtd(qtd); if (q == null) return null; un = un || unidadeDe(p); if (un === 'L') return q; const d = densidadeDe(p); return d ? q / d : null; }
+  const arred = (n) => (n == null ? null : Math.round(n * 100) / 100);
+  // saldo atual: quantidade na unidade do produto e as duas equivalências
+  function saldoEstoque(p) {
+    const e = p.estoque || {}; const q = e.qtd !== undefined && e.qtd !== '' ? numQtd(e.qtd) : numQtd(e.qtdKg);
+    const un = unidadeDe(p);
+    const qtd = e.ativo && q != null ? q : 0;
+    return { qtd, unidade: un, kg: arred(paraKg(p, qtd, un)), litros: arred(paraLitros(p, qtd, un)), ativo: !!e.ativo, localId: e.localId || '', desde: e.desde || '' };
+  }
+  // mantém a quantidade em kg usada nos cálculos do local (limites, inventário) coerente com o saldo
+  function sincronizaEstoque(p) {
+    const s = saldoEstoque(p);
+    p.estoque = Object.assign({}, p.estoque || {}, { ativo: s.qtd > 0, qtd: s.qtd, qtdKg: s.kg == null ? '' : s.kg });
+    if (s.qtd > 0) { p.comp.qtd = s.qtd; p.comp.qtdKg = s.kg == null ? '' : s.kg; }
+  }
   function registrarEntrada(p, d) {
-    const q = numQtd(d.qtdKg);
-    p.estoque = { ativo: true, localId: d.localId, qtdKg: q == null ? '' : q, desde: d.data || hoje() };
-    p.ctx.localId = d.localId; if (q != null) p.comp.qtdKg = q;
-    addMov(p, { tipo: 'entrada', data: d.data || hoje(), localId: d.localId, qtdKg: q == null ? '' : q, resp: d.resp || '', obs: d.obs || '' });
+    const un = unidadeDe(p); const q = numQtd(d.qtd !== undefined ? d.qtd : d.qtdKg); // d.qtdKg: chamadas antigas
+    if (q == null || q <= 0) throw new Error('Informe a quantidade da entrada.');
+    const s = saldoEstoque(p); const loc = d.localId || p.ctx.localId;
+    if (!loc) throw new Error('Escolha o local da entrada.');
+    if (s.qtd > 0 && s.localId && s.localId !== loc) throw new Error('O produto já está em estoque em outro local. Cada produto fica em um único local: dê saída total lá antes de registrar a entrada neste.');
+    const novo = s.qtd + q;
+    p.estoque = { ativo: true, localId: loc, qtd: novo, qtdKg: '', desde: s.qtd > 0 && s.desde ? s.desde : (d.data || hoje()) };
+    p.ctx.localId = loc;
+    sincronizaEstoque(p);
+    addMov(p, { tipo: 'entrada', data: d.data || hoje(), localId: loc, qtd: q, unidade: un, qtdKg: arred(paraKg(p, q, un)) == null ? '' : arred(paraKg(p, q, un)), saldoApos: novo, resp: d.resp || '', obs: d.obs || '' });
   }
+  // ajuste: o analista contou e informa o saldo certo
   function registrarAjuste(p, d) {
-    const q = numQtd(d.qtdKg); if (q == null) return;
-    const loc = (p.estoque && p.estoque.localId) || p.ctx.localId;
-    p.estoque = Object.assign({ ativo: true, localId: loc, desde: hoje() }, p.estoque, { ativo: true, qtdKg: q }); p.comp.qtdKg = q;
-    addMov(p, { tipo: 'ajuste', data: d.data || hoje(), localId: loc, qtdKg: q, resp: d.resp || '', obs: d.obs || '' });
+    const un = unidadeDe(p); const q = numQtd(d.qtd !== undefined ? d.qtd : d.qtdKg); if (q == null || q < 0) throw new Error('Informe a nova quantidade (saldo contado).');
+    const loc = (p.estoque && p.estoque.localId) || d.localId || p.ctx.localId; if (!loc) throw new Error('Escolha o local.');
+    p.estoque = Object.assign({ localId: loc, desde: hoje() }, p.estoque, { ativo: q > 0, qtd: q, qtdKg: '' });
+    sincronizaEstoque(p);
+    addMov(p, { tipo: 'ajuste', data: d.data || hoje(), localId: loc, qtd: q, unidade: un, qtdKg: arred(paraKg(p, q, un)) == null ? '' : arred(paraKg(p, q, un)), saldoApos: q, resp: d.resp || '', obs: d.obs || '' });
   }
+  // saída parcial (com quantidade) ou total (sem quantidade, ou igual ao saldo)
   function registrarSaida(p, d) {
-    const loc = (p.estoque && p.estoque.localId) || p.ctx.localId; const q = p.estoque && p.estoque.qtdKg !== undefined ? p.estoque.qtdKg : p.comp.qtdKg;
-    addMov(p, { tipo: 'saida', data: d.data || hoje(), localId: loc, qtdKg: q === undefined ? '' : q, resp: d.resp || '', obs: d.obs || '' });
-    p.estoque = { ativo: false, localId: loc, qtdKg: '', desde: '' };
+    const un = unidadeDe(p); const s = saldoEstoque(p); const loc = s.localId || p.ctx.localId;
+    if (!(s.qtd > 0)) throw new Error('O produto não tem saldo em estoque.');
+    let q = numQtd(d.qtd !== undefined ? d.qtd : d.qtdKg);
+    if (q != null && q > s.qtd) throw new Error('A saída é maior que o saldo (' + s.qtd + ' ' + un + ').');
+    if (q == null || q <= 0) q = s.qtd; // sem quantidade: saída total
+    const novo = Math.round((s.qtd - q) * 1e6) / 1e6;
+    addMov(p, { tipo: 'saida', data: d.data || hoje(), localId: loc, qtd: q, unidade: un, qtdKg: arred(paraKg(p, q, un)) == null ? '' : arred(paraKg(p, q, un)), saldoApos: novo, resp: d.resp || '', obs: d.obs || '' });
+    p.estoque = { ativo: novo > 0, localId: loc, qtd: novo, qtdKg: '', desde: novo > 0 ? s.desde : '' };
+    sincronizaEstoque(p);
+    if (!(novo > 0)) { p.estoque.qtd = 0; p.estoque.qtdKg = ''; }
   }
   // movimentos de entrada, ajuste e saída dos produtos num local, e produtos homologados para o local que não estão em estoque
   function historicoLocal(local, produtos) {
     const movs = []; const semEstoque = [];
     (produtos || []).forEach((q) => {
       (q.movs || []).forEach((m) => { if (m.localId === local.id) movs.push(Object.assign({ produto: q.nome, pid: q.id }, m)); });
-      if (['homologado', 'condicionado'].includes(q.status) && q.ctx && q.ctx.localId === local.id && q.armazenamento !== 'granel' && !emEstoque(q)) semEstoque.push(q.nome);
+      if (['homologado', 'condicionado'].includes(q.status) && q.ctx && q.ctx.localId === local.id && q.armazenamento !== 'granel' && controlaEstoque(q) && !emEstoque(q)) semEstoque.push(q.nome);
     });
     movs.sort((a, b) => String(b.data).localeCompare(String(a.data)));
     return { movs, semEstoque };
@@ -790,5 +828,5 @@
     return r;
   }
 
-  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
+  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, controlaEstoque, unidadeDe, densidadeDe, paraKg, paraLitros, saldoEstoque, sincronizaEstoque, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
 })(window.O360 = window.O360 || {});

@@ -10,12 +10,20 @@ Regras de negócio e de engenharia do QUIM 360 que **não devem ser quebradas**,
 - O mesmo vale para MOC pendente, incompatibilidade em bacia, exigência de tanque que a frota não atende e qualquer alerta: viram pendência, condicionante ou ação, nunca bloqueio.
 - Motivo: o app é apoio à decisão. A responsabilidade técnica é do profissional que assina; um app "engessado" seria contornado.
 
-## 2. Estoque: regra estrita
+## 2. Estoque
 
-- Só o que está **em estoque agora** entra nos cálculos de um local (segregação, quantidades-limite, checklist, análise de risco, quadros de compatibilidade).
-- Só conta o que teve **entrada registrada** (`Engine.emEstoque`, `registrarEntrada`, `registrarAjuste`, `registrarSaida`, histórico em `p.movs`). Produto sem `p.estoque` (registro antigo) não está em estoque.
-- Na etapa 11 o usuário informa se o produto já está no terminal e a quantidade; a decisão de homologar registra a entrada sozinha.
+- O app controla estoque **só de insumos** (aditivos, produtos de operação e manutenção). A **carga do terminal** (gasolina, álcool, querosene e demais produtos do negócio de armazenamento, a granel ou embalados) tem controle em outro sistema e fica fora do estoque do app. Motivo: duplicar o controle geraria dois números diferentes.
+- Só o que está **em estoque agora** entra nos cálculos de um local (segregação, quantidades-limite, checklist, análise de risco, quadros de compatibilidade). Só conta o que teve **entrada registrada**.
+- O saldo é **corrente**: entradas e ajustes menos saídas (a saída pode ser parcial; sem quantidade, é total; o ajuste é uma contagem). O histórico guarda cada movimento com o saldo depois dele.
+- Unidade de controle **kg ou L** por produto. Com a **densidade** (kg/L, sugerida pela Seção 9 da FDS), o app mostra o equivalente (kg e L). Os limites da NBR 17160 usam massa: em litros, a densidade é obrigatória.
+- **Um único local por produto.** Motivo: cultura de segurança, produto no local certo. Não se registra entrada em outro local enquanto houver saldo; é preciso dar saída total antes.
+- No passo 11 o insumo **não se confirma sozinho**: o analista informa se já está no terminal, a quantidade, a unidade (e a densidade) e o local. A decisão registra a entrada.
 - A fila de homologação e as listas importadas **nunca** entram nos cálculos.
+
+## 2b. Etapas e perguntas obrigatórias
+
+- Nenhuma pergunta obrigatória pode ficar para o fim: ao confirmar a decisão, o app **reabre a primeira etapa** que ficou sem resposta obrigatória e mostra o que falta. A decisão também traz atalhos "Resolver na etapa" para pendências e alertas.
+- A automação do passo a passo só confirma sozinha a etapa que a FDS responde por inteiro; o que só o analista sabe (quantidade, estoque, local, PGR, decisão) para a automação.
 
 ## 3. Norma e fonte de cada regra
 
@@ -45,7 +53,7 @@ Regras de negócio e de engenharia do QUIM 360 que **não devem ser quebradas**,
 - Versão do esquema (`SCHEMA_VERSION`) com migração e cópia automática antes de migrar, importar ou apagar tudo. Dados de versão mais nova ficam em somente leitura.
 - A cópia automática nunca pode tirar o espaço dos dados principais; importação sem espaço não altera nada.
 - O app nunca envia e-mail sozinho: o botão abre o programa de e-mail do usuário (`mailto:`), com o contato cadastrado.
-- **Sem referência a nenhuma empresa específica** no código ou nos documentos gerados. O logotipo é do usuário (inserir, trocar, tirar) ou Orbit 360.
+- **Sem referência a nenhuma empresa específica** no código ou nos documentos gerados. O logotipo é do usuário (inserir, trocar, tirar) ou Orbit 360, no menu, na página inicial e nos documentos. O crédito "Desenvolvido por Orbit 360 Consultoria" é fixo e discreto (menu e rodapé dos documentos), sem a logo da Orbit 360 quando a do cliente está em uso.
 
 ## 7. Documentos gerados
 

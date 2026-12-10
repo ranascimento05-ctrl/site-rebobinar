@@ -362,29 +362,45 @@
   };
 
   // ------------------------------------------------------------ estoque: entradas, ajustes e saídas
+  // saldo atual do produto, para a lista de Produtos e para o resumo (só insumos; a carga do terminal não é controlada aqui)
+  const fmtN = (n) => (n == null ? '' : (Math.round(n * 100) / 100).toLocaleString('pt-BR'));
+  V.estoqueResumo = (p) => {
+    if (!E.controlaEstoque(p)) return h('span', { class: 'small', title: 'Carga do terminal: o estoque é controlado em outro sistema' }, 'Não controlado (carga)');
+    const s = E.saldoEstoque(p);
+    if (!s.ativo || !(s.qtd > 0)) return h('span', { class: 'small' }, ['homologado', 'condicionado'].includes(p.status) ? 'Sem estoque' : '—');
+    const outra = s.unidade === 'kg' ? (s.litros == null ? '' : '≈ ' + fmtN(s.litros) + ' L') : (s.kg == null ? 'sem densidade' : '≈ ' + fmtN(s.kg) + ' kg');
+    return h('div', {}, h('b', {}, fmtN(s.qtd) + ' ' + s.unidade), outra ? h('div', { class: 'small' }, outra) : null);
+  };
   V.estoqueCard = (p) => {
     const ok = ['homologado', 'condicionado'].includes(p.status);
-    const c = h('div', { class: 'card' }, h('h3', {}, 'Estoque no terminal ', U.disc('PSM')),
-      h('p', { class: 'small' }, 'Só o que está armazenado ou em uso agora entra nos cálculos do local (segregação, quantidades-limite, checklist, análise de risco). Homologar não coloca o produto em estoque: registre a entrada quando ele chegar e a saída quando sair. Todos os movimentos ficam no histórico.'));
+    const c = h('div', { class: 'card' }, h('h3', {}, 'Estoque no terminal ', U.disc('PSM')));
+    if (!E.controlaEstoque(p)) { c.appendChild(h('p', { class: 'small' }, 'Carga do terminal: o controle de estoque deste produto é feito em outro sistema e fica fora do app. Ele não entra no estoque nem nos cálculos de quantidade de um local.')); return c; }
+    c.appendChild(h('p', { class: 'small' }, 'Controle dos insumos (aditivos, produtos de operação e manutenção). O saldo é a soma das entradas menos as saídas, com ajuste quando você conta o estoque. Só o que está em estoque entra nos cálculos do local (segregação, quantidades-limite, checklist, análise de risco). Cada produto fica em um único local.'));
     if (!ok) { c.appendChild(h('p', { class: 'muted' }, 'Disponível depois da homologação.')); return c; }
-    const ativo = E.emEstoque(p);
-    const loc = S.local((p.estoque && p.estoque.localId) || p.ctx.localId);
+    const s = E.saldoEstoque(p); const ativo = s.ativo && s.qtd > 0; const un = s.unidade;
+    const loc = S.local(s.localId || p.ctx.localId);
     const hoje = new Date().toISOString().slice(0, 10);
-    const f = { localId: (loc && loc.id) || p.ctx.localId || '', qtdKg: p.comp.qtdKg === undefined ? '' : p.comp.qtdKg, data: hoje, resp: D.signer(p).nome, obs: '' };
-    c.appendChild(h('div', { class: 'row' }, ativo ? U.badge('ok', 'Em estoque' + (loc ? ' em ' + loc.nome : '')) : U.badge('info', 'Sem estoque agora'), p.estoque && p.estoque.qtdKg !== '' && ativo ? h('span', { class: 'small' }, String(p.estoque.qtdKg).replace('.', ',') + ' kg' + (p.estoque.desde ? ' desde ' + D.fmtData(p.estoque.desde) : '')) : null));
-    const det = h('details', ativo ? {} : { open: true }, h('summary', { style: 'cursor:pointer;font-weight:600;padding:6px 0' }, ativo ? 'Registrar ajuste de quantidade ou saída' : 'Registrar entrada'),
-      h('div', { class: 'grid g2' }, U.select(f, 'localId', S.locais().map((l) => [l.id, l.nome + ' (' + l.tipo + ')']), { label: 'Local', empty: 'Selecione o local' }), U.input(f, 'qtdKg', { type: 'number', label: 'Quantidade (kg; gases em L)' })),
+    const f = { localId: (loc && loc.id) || p.ctx.localId || '', qtd: '', data: hoje, resp: D.signer(p).nome, obs: '' };
+    c.appendChild(h('div', { class: 'row' }, ativo ? U.badge('ok', 'Em estoque' + (loc ? ' em ' + loc.nome : '')) : U.badge('info', 'Sem estoque agora'),
+      ativo ? h('span', {}, h('b', {}, 'Saldo atual: ' + fmtN(s.qtd) + ' ' + un), h('span', { class: 'small' }, ' ' + (un === 'kg' ? (s.litros == null ? '(sem densidade, o volume não é calculado)' : '(≈ ' + fmtN(s.litros) + ' L)') : (s.kg == null ? '(sem densidade, a massa não é calculada)' : '(≈ ' + fmtN(s.kg) + ' kg)')) + (s.desde ? ' desde ' + D.fmtData(s.desde) : ''))) : null));
+    // unidade e densidade
+    c.appendChild(h('div', { class: 'grid g2', style: 'margin-top:8px' },
+      U.select(p, 'unidade', [['kg', 'Quilograma (kg)'], ['L', 'Litro (L)']], { label: 'Unidade de controle' + (ativo ? ' (só muda com saldo zerado)' : ''), empty: false, onChange: () => { if (ativo) { U.toast('Dê saída total antes de trocar a unidade.'); } O.route(); } }),
+      U.input(p, 'densidade', { type: 'number', label: 'Densidade (kg/L)', hint: 'Converte kg em L e L em kg.', onInput: () => { E.sincronizaEstoque(p); U.salvar(p); } })));
+    const det = h('details', ativo ? {} : { open: true }, h('summary', { style: 'cursor:pointer;font-weight:600;padding:6px 0' }, 'Registrar entrada, saída ou ajuste'),
+      h('div', { class: 'grid g2' }, ativo ? h('label', { class: 'f' }, h('span', {}, 'Local (fixo enquanto houver saldo)'), h('input', { type: 'text', value: loc ? loc.nome : '', disabled: true })) : U.select(f, 'localId', S.locais().map((l) => [l.id, l.nome + ' (' + l.tipo + ')']), { label: 'Local', empty: 'Selecione o local' }), U.input(f, 'qtd', { type: 'number', label: 'Quantidade (' + un + ')' })),
       h('div', { class: 'grid g2' }, U.input(f, 'data', { type: 'date', label: 'Data' }), U.input(f, 'resp', { label: 'Responsável pelo registro' })), U.input(f, 'obs', { rows: 2, label: 'Observações (lote, nota fiscal, motivo)' }));
-    const mov = (fn, msg) => { fn(); U.salvarJa(p); U.toast(msg); O.route(); };
+    const mov = (fn, msg) => { try { fn(); U.salvarJa(p); U.toast(msg); O.route(); } catch (e) { U.toast(e.message); } };
     const bt = h('div', { class: 'row' });
-    if (!ativo) bt.appendChild(h('button', { class: 'btn', onclick: () => { if (!f.localId) { U.toast('Escolha o local.'); return; } mov(() => E.registrarEntrada(p, f), 'Entrada registrada.'); } }, 'Registrar entrada'));
-    else {
-      bt.appendChild(h('button', { class: 'btn', onclick: () => { if (f.qtdKg === '' || f.qtdKg == null) { U.toast('Informe a nova quantidade.'); return; } mov(() => E.registrarAjuste(p, f), 'Quantidade ajustada.'); } }, 'Registrar ajuste de quantidade'));
-      bt.appendChild(h('button', { class: 'btn ghost', onclick: () => mov(() => E.registrarSaida(p, f), 'Saída registrada. O produto sai dos cálculos do local.') }, 'Registrar saída'));
+    bt.appendChild(h('button', { class: 'btn', onclick: () => { if (!f.localId) { U.toast('Escolha o local.'); return; } if (un === 'L' && !E.densidadeDe(p)) { U.toast('Informe a densidade (kg/L): ela converte o volume em massa para os limites da NBR 17160.'); return; } mov(() => E.registrarEntrada(p, f), 'Entrada registrada.'); } }, 'Registrar entrada'));
+    if (ativo) {
+      bt.appendChild(h('button', { class: 'btn ghost', onclick: () => mov(() => E.registrarSaida(p, f), (f.qtd === '' || Number(f.qtd) >= s.qtd) ? 'Saída total registrada. O produto sai dos cálculos do local.' : 'Saída registrada.') }, 'Registrar saída (vazio = saída total)'));
+      bt.appendChild(h('button', { class: 'btn ghost', onclick: () => { if (f.qtd === '' || f.qtd == null) { U.toast('Informe a quantidade contada (novo saldo).'); return; } mov(() => E.registrarAjuste(p, f), 'Saldo ajustado.'); } }, 'Ajustar o saldo (contagem)'));
     }
     det.appendChild(bt); c.appendChild(det);
     const movs = (p.movs || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
-    if (movs.length) c.appendChild(h('div', { class: 'scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Data', 'Movimento', 'Local', 'Quantidade', 'Responsável', 'Observação'].map((x) => h('th', {}, x)))), h('tbody', {}, movs.map((m) => h('tr', {}, h('td', {}, D.fmtData(m.data)), h('td', {}, { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste' }[m.tipo] || m.tipo), h('td', {}, (S.local(m.localId) || {}).nome || '—'), h('td', {}, m.qtdKg !== '' && m.qtdKg != null ? String(m.qtdKg).replace('.', ',') + ' kg' : '—'), h('td', {}, m.resp || '—'), h('td', {}, m.obs || '—')))))));
+    const qtdM = (m) => { const q = m.qtd !== undefined && m.qtd !== '' ? m.qtd : m.qtdKg; return q === '' || q == null ? '—' : fmtN(Number(q)) + ' ' + (m.unidade || 'kg'); };
+    if (movs.length) c.appendChild(h('div', { class: 'scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Data', 'Movimento', 'Local', 'Quantidade', 'Saldo após', 'Responsável', 'Observação'].map((x) => h('th', {}, x)))), h('tbody', {}, movs.map((m) => h('tr', {}, h('td', {}, D.fmtData(m.data)), h('td', {}, { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste' }[m.tipo] || m.tipo), h('td', {}, (S.local(m.localId) || {}).nome || '—'), h('td', {}, qtdM(m)), h('td', {}, m.saldoApos != null ? fmtN(m.saldoApos) + ' ' + (m.unidade || 'kg') : '—'), h('td', {}, m.resp || '—'), h('td', {}, m.obs || '—')))))));
     else c.appendChild(h('p', { class: 'small' }, 'Nenhum movimento registrado.'));
     return c;
   };
@@ -394,7 +410,7 @@
     const d = h('details', {}, h('summary', { style: 'cursor:pointer;font-weight:600;padding:6px 0' }, 'Histórico de entradas e saídas (' + hs.movs.length + ')'));
     if (hs.semEstoque.length) d.appendChild(h('p', { class: 'small' }, 'Homologados para este local, sem estoque agora: ' + hs.semEstoque.join('; ') + '.'));
     if (!hs.movs.length) d.appendChild(h('p', { class: 'small' }, 'Nenhum movimento registrado. Registre as entradas na página de cada produto (cartão Estoque no terminal).'));
-    else d.appendChild(h('div', { class: 'scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Data', 'Produto', 'Movimento', 'Quantidade', 'Responsável', 'Observação'].map((x) => h('th', {}, x)))), h('tbody', {}, hs.movs.map((m) => h('tr', {}, h('td', {}, D.fmtData(m.data)), h('td', {}, h('a', { href: '#/produto/' + m.pid + '/resumo' }, m.produto)), h('td', {}, { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste' }[m.tipo] || m.tipo), h('td', {}, m.qtdKg !== '' && m.qtdKg != null ? String(m.qtdKg).replace('.', ',') + ' kg' : '—'), h('td', {}, m.resp || '—'), h('td', {}, m.obs || '—')))))));
+    else d.appendChild(h('div', { class: 'scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Data', 'Produto', 'Movimento', 'Quantidade', 'Responsável', 'Observação'].map((x) => h('th', {}, x)))), h('tbody', {}, hs.movs.map((m) => h('tr', {}, h('td', {}, D.fmtData(m.data)), h('td', {}, h('a', { href: '#/produto/' + m.pid + '/resumo' }, m.produto)), h('td', {}, { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste' }[m.tipo] || m.tipo), h('td', {}, (m.qtd !== undefined && m.qtd !== '' && m.qtd != null ? String(m.qtd).replace('.', ',') + ' ' + (m.unidade || 'kg') + (m.unidade === 'L' && m.qtdKg !== '' && m.qtdKg != null ? ' (≈ ' + String(m.qtdKg).replace('.', ',') + ' kg)' : '') : (m.qtdKg !== '' && m.qtdKg != null ? String(m.qtdKg).replace('.', ',') + ' kg' : '—'))), h('td', {}, m.resp || '—'), h('td', {}, m.obs || '—')))))));
     return d;
   };
 
@@ -652,8 +668,8 @@
       lista.innerHTML = '';
       const ps = S.produtos().filter((p) => (!st.s || p.status === st.s) && (!st.q || (p.nome + ' ' + p.fornecedor + ' ' + p.imdg.onu + ' ' + (p.dec.numero || '')).toLowerCase().includes(st.q.toLowerCase())));
       if (!ps.length) { lista.appendChild(h('div', { class: 'empty' }, 'Nenhum produto encontrado.')); return; }
-      lista.appendChild(h('div', { class: 'card scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Produto', 'Registro', 'Status', 'ONU / classe', 'Local', 'FDS'].map((x) => h('th', {}, x)))),
-        h('tbody', {}, ps.map((p) => { const l = S.local(p.ctx.localId); const idade = E.idadeFds(p); return h('tr', {}, h('td', {}, h('a', { href: '#/produto/' + p.id }, p.nome || 'Sem nome'), h('div', { class: 'small' }, p.fornecedor)), h('td', { class: 'mono' }, p.dec.numero || '—'), h('td', {}, U.statusBadge(p.status)), h('td', {}, [p.imdg.onu && 'UN ' + p.imdg.onu, p.imdg.classe && 'cl. ' + p.imdg.classe].filter(Boolean).join(' | ') || '—'), h('td', {}, l ? l.nome : '—'), h('td', {}, p.fds.dataRevisao ? D.fmtData(p.fds.dataRevisao) + (idade > S.config().anosValidadeFDS ? ' (antiga)' : '') : '—')); })))));
+      lista.appendChild(h('div', { class: 'card scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Produto', 'Registro', 'Status', 'ONU / classe', 'Local', 'Estoque atual', 'FDS'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, ps.map((p) => { const l = S.local(p.ctx.localId); const idade = E.idadeFds(p); return h('tr', {}, h('td', {}, h('a', { href: '#/produto/' + p.id }, p.nome || 'Sem nome'), h('div', { class: 'small' }, p.fornecedor)), h('td', { class: 'mono' }, p.dec.numero || '—'), h('td', {}, U.statusBadge(p.status)), h('td', {}, [p.imdg.onu && 'UN ' + p.imdg.onu, p.imdg.classe && 'cl. ' + p.imdg.classe].filter(Boolean).join(' | ') || '—'), h('td', {}, l ? l.nome : '—'), h('td', {}, V.estoqueResumo(p)), h('td', {}, p.fds.dataRevisao ? D.fmtData(p.fds.dataRevisao) + (idade > S.config().anosValidadeFDS ? ' (antiga)' : '') : '—')); })))));
     };
     root.appendChild(h('div', { class: 'row', style: 'margin-bottom:12px' }, h('input', { type: 'text', placeholder: 'Buscar por nome, fornecedor, ONU ou registro', style: 'max-width:380px', oninput: (e) => { st.q = e.target.value; draw(); } }),
       h('select', { style: 'max-width:240px', 'aria-label': 'Filtrar por status', onchange: (e) => { st.s = e.target.value; draw(); } }, h('option', { value: '' }, 'Todos os status'), Object.keys(D.STATUS).map((k) => h('option', { value: k }, D.STATUS[k][0])))));
@@ -1060,7 +1076,7 @@
   V.logoCard = () => {
     const lg = O.Logo.atual();
     return (h('div', { class: 'card' }, h('h3', {}, 'Logo dos documentos'),
-      h('p', { class: 'small' }, 'A logo aparece na capa do relatório, do plano de ação, da ficha de emergência, da rotulagem, do envelope e do checklist, em Word, PDF e na pré-visualização. Você pode inserir, trocar ou tirar a logo quando quiser. Use PNG com fundo transparente, JPG ou SVG. A imagem é reduzida e guardada neste navegador.'),
+      h('p', { class: 'small' }, 'A logo da organização aparece no menu e na página inicial do app e na capa de todos os documentos (relatório, plano de ação, ficha de emergência, rotulagem, envelope, checklist e dossiês), em Word, PDF e na pré-visualização. Você pode inserir, trocar ou tirar a logo quando quiser. O crédito "' + O.Logo.CREDITO + '" permanece discretamente no menu e no rodapé dos documentos. Use PNG com fundo transparente, JPG ou SVG. A imagem é reduzida e guardada neste navegador.'),
       V.logoBotoes(),
       lg.custom && !lg.sem ? h('div', { class: 'opts', style: 'margin-top:12px' },
         [[false, 'Faixa escura', 'Para logos claras ou brancas'], [true, 'Faixa clara', 'Para logos escuras ou coloridas']].map((o) => { const inp = h('input', { type: 'radio', name: 'tema', ...(!!S.config().capaClara === o[0] ? { checked: true } : {}) }); const lab = h('label', { class: 'opt' + (!!S.config().capaClara === o[0] ? ' sel' : '') }, inp, h('span', {}, h('b', {}, o[1]), h('small', {}, o[2]))); inp.addEventListener('change', () => { S.setConfig({ capaClara: o[0] }); O.route(); }); return lab; })) : h('p', { class: 'small', style: 'margin-top:8px' }, 'Logo em uso: Orbit 360.'),
@@ -1156,14 +1172,14 @@
     const L = O.LOGO.lockup;
     const pilar = (disc, titulo, itens) => h('div', { class: 'pilar ' + disc.toLowerCase() }, h('div', { class: 'row' }, U.disc(disc), h('h3', { style: 'margin:0' }, titulo)), h('ul', {}, itens.map((i) => h('li', {}, i))));
     root.appendChild(h('div', { class: 'cv' },
-      h('header', { class: 'cv-nav' }, h('span', { html: O.Pic.wordmark(46) }), h('b', {}, 'QUIM 360'), h('span', { class: 'spacer' }), h('a', { href: '#/painel' }, 'Painel'), h('a', { href: '#/produtos' }, 'Produtos'), h('a', { href: '#/legal' }, 'Base técnico-legal')),
+      h('header', { class: 'cv-nav' }, h('span', { html: O.Logo.marcaApp(46) }), h('b', {}, 'QUIM 360'), h('span', { class: 'spacer' }), h('a', { href: '#/painel' }, 'Painel'), h('a', { href: '#/produtos' }, 'Produtos'), h('a', { href: '#/legal' }, 'Base técnico-legal')),
       h('section', { class: 'cv-hero' },
         h('div', { class: 'cv-txt' },
-          h('p', { class: 'cv-eyebrow' }, 'Orbit 360 | Gestão de produtos químicos'),
+          h('p', { class: 'cv-eyebrow' }, (O.Logo.atual().custom ? (c.organizacao || 'QUIM 360') : 'Orbit 360') + ' | Gestão de produtos químicos'),
           h('h1', {}, 'Da FDS à decisão de homologação.'),
           h('p', { class: 'cv-lead' }, 'Envie a FDS. O app lê as 16 seções, faz a triagem de cancerígenos, mutagênicos, teratogênicos e PFCs, classifica o transporte, verifica a segregação no local de armazenamento e gera o relatório, a ficha de emergência, o rótulo, o envelope e o checklist de treinamento.'),
           h('div', { class: 'row' }, h('a', { class: 'btn big', href: '#/nova' }, 'Homologar um produto'), h('a', { class: 'btn big sec', href: '#/fds' }, 'Analisar uma FDS'), h('a', { class: 'btn big ghost', href: '#/painel' }, 'Entrar no painel'))),
-        h('div', { class: 'cv-logo' }, h('img', { src: L.src, alt: 'Orbit 360 | Consultoria em SSMA' }))),
+        h('div', { class: 'cv-logo' }, O.Logo.atual().sem ? null : O.Logo.atual().custom ? h('span', { html: O.Logo.marcaApp(120) }) : h('img', { src: L.src, alt: 'Orbit 360 | Consultoria em SSMA' }))),
       h('section', { class: 'cv-stats' },
         [['16', 'seções da FDS lidas e conferidas pela NBR 14725'], ['15', 'etapas de homologação, sem pular confirmação'], ['25', 'classes de armazenamento da NBR 17160, aplicadas produto a produto'], ['5', 'documentos por produto, em Word e PDF']].map((s) => h('div', {}, h('b', {}, s[0]), h('span', {}, s[1])))),
       h('section', { class: 'cv-sec' },

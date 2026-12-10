@@ -47,8 +47,18 @@
         img.src = url;
       });
     },
+    // crédito de autoria: fixo, aparece mesmo com a logo do cliente e sem a logo da Orbit 360
+    CREDITO: 'Desenvolvido por Orbit 360 Consultoria',
     // texto de rodapé dos documentos
-    rodape() { const c = S.config(); if (!this.atual().custom) return 'Orbit 360 | QUIM 360'; return c.organizacao ? c.organizacao + ' | QUIM 360' : 'QUIM 360'; },
+    rodape() { const c = S.config(); if (!this.atual().custom) return 'Orbit 360 | QUIM 360'; return (c.organizacao ? c.organizacao + ' | QUIM 360' : 'QUIM 360') + ' | ' + 'desenvolvido por Orbit 360 Consultoria'; },
+    // marca do app (menu lateral): logo do cliente, quando houver, ou a da Orbit 360
+    marcaApp(altura) {
+      const l = this.atual();
+      if (l.sem) return '';
+      if (!l.custom) return O.Pic.wordmark(altura);
+      const t = this.tam(Math.min(altura, 56), 150);
+      return '<span style="display:inline-block;' + (l.claro ? 'background:#fff;border-radius:8px;padding:5px 8px;' : '') + 'line-height:0"><img src="' + l.src + '" width="' + t.w + '" height="' + t.h + '" alt="Logo da organização" style="display:block;object-fit:contain"></span>';
+    },
   };
   O.Logo = Logo;
 })(window.O360 = window.O360 || {});

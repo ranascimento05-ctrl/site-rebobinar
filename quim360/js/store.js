@@ -5,9 +5,19 @@
   const KEY_BK = 'quim360.backup.';
   // Versão do esquema dos dados: sobe a cada mudança que exija ajuste dos registros guardados.
   // MIGRACOES[n] leva os dados da versão n para a n+1. Antes de migrar, uma cópia automática fica guardada (slot "migracao").
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 3;
   const MIGRACOES = {
     1: (d) => { d.bacias = d.bacias || []; d.consultas = d.consultas || {}; if (d.config) { if (d.config.email === 'ranascimento05@gmail.com') delete d.config.email; if (d.config.alertaDiasBacia == null) d.config.alertaDiasBacia = 30; } return d; },
+    // v2 -> v3: estoque com saldo corrente e unidade (kg ou L): a quantidade antiga em kg vira quantidade na unidade kg
+    2: (d) => {
+      (d.produtos || []).forEach((p) => {
+        if (!p.unidade) p.unidade = 'kg';
+        if (p.estoque && p.estoque.qtd === undefined) p.estoque.qtd = p.estoque.qtdKg;
+        (p.movs || []).forEach((m) => { if (m.qtd === undefined) { m.qtd = m.qtdKg; m.unidade = 'kg'; } });
+        if (p.comp && p.comp.qtd === undefined && p.comp.qtdKg !== '' && p.comp.qtdKg != null) p.comp.qtd = p.comp.qtdKg;
+      });
+      return d;
+    },
   };
   function migrar(d) { let v = d.v || 1; while (v < SCHEMA_VERSION) { if (MIGRACOES[v]) d = MIGRACOES[v](d); v += 1; d.v = v; } return d; }
   let mem = null; let somenteLeitura = false; let falhaGravacao = false; let avisoBackup = '';

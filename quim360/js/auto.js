@@ -113,7 +113,9 @@
     impactos: (p) => p.fds.analisada && p.ocup.risco !== null && p.amb.risco !== null,
     imdg: (p) => p.fds.analisada && !['1', '6.2', '7'].includes(p.imdg.classe) && (p.imdg.naoRegulado || (p.imdg.onu && p.imdg.classe)),
     // produto a granel exige o analista nesta etapa (exigências do tanque, compatibilidade no terminal e cenário): nunca confirma sozinho
-    compat: (p) => p.armazenamento !== 'granel' && p.fds.analisada && p.comp.localOk === 'sim' && p.comp._motor !== 'conflito',
+    // insumo: pede ao analista "já está no terminal?", quantidade, unidade (densidade, se litros) e local, que a FDS não traz
+    compat: (p) => p.armazenamento !== 'granel' && p.fds.analisada && p.comp.localOk === 'sim' && p.comp._motor !== 'conflito'
+      && (!E.controlaEstoque(p) || ((p.estoqueAgora === true || p.estoqueAgora === false) && Number(p.comp.qtd) > 0 && !!p.ctx.localId && (E.unidadeDe(p) === 'kg' || !!E.densidadeDe(p)))),
   };
 
   function resumo(p, id) {
