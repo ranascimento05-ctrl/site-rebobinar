@@ -41,6 +41,13 @@
     };
   }
 
+  // produto sem nenhum dado preenchido: não entra na lista de produtos (a análise ainda não começou)
+  function produtoVazio(p) {
+    return !String(p.nome || '').trim() && !String(p.fornecedor || '').trim() && !String(p.finalidade || '').trim() && !String(p.aplicacao || '').trim()
+      && !String((p.ctx && (p.ctx.area || p.ctx.atividade)) || '').trim() && !(p.fds && (p.fds.analisada || String(p.fds.texto || '').trim())) && !(p.dec && p.dec.numero) && !(p.movs || []).length
+      && !['homologado', 'condicionado', 'reprovado', 'pendente', 'na_lista'].includes(p.status);
+  }
+
   // ---------- Triagem GHS: rejeição automática ----------
   function triagem(p, cfg) {
     cfg = cfg || O.Store.config();
@@ -853,5 +860,5 @@
     return r;
   }
 
-  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, CONS, CONS_SIT, consultoriaDe, consultoriaEstado, entraConsultoria, registrarEnvioConsultoria, registrarRetornoConsultoria, dispensarConsultoria, reabrirConsultoria, controlaEstoque, unidadeDe, densidadeDe, paraKg, paraLitros, saldoEstoque, sincronizaEstoque, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
+  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, CONS, CONS_SIT, consultoriaDe, consultoriaEstado, entraConsultoria, registrarEnvioConsultoria, registrarRetornoConsultoria, dispensarConsultoria, reabrirConsultoria, produtoVazio, controlaEstoque, unidadeDe, densidadeDe, paraKg, paraLitros, saldoEstoque, sincronizaEstoque, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
 })(window.O360 = window.O360 || {});

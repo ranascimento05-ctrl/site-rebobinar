@@ -23,6 +23,10 @@ Decisões do responsável do projeto, por tema. Cada item diz o que foi decidido
 - Duas consultorias distintas: ficha própria para cada uma, com quadro de retorno. Quadro de exposição (funções, expostos, frequência, duração) em branco na ficha, sem etapa nova de coleta. Sem resumo em lote dos produtos.
 - Painel consolidado (menu PGR e PCMSO) com filtros por situação e consultoria, impressão e resumo no Painel, para gerenciar o que falta enviar e o que falta retorno.
 
+## Cadastro e envio
+- Produto novo só entra na lista de produtos quando a análise é iniciada (nome, FDS ou outro dado); abrir "Nova homologação" e sair não cria cadastro.
+- E-mail às consultorias com a ficha em PDF anexada: arquivo .eml (rascunho no Outlook), porque o mailto: não aceita anexo.
+
 ## Identidade do app
 - Outros clientes podem usar o app com a **própria logo** (menu, início, documentos). O crédito de autoria "Desenvolvido por Orbit 360 Consultoria" permanece, discreto, sem a logo da Orbit 360.
 

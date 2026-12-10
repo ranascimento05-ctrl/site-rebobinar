@@ -974,7 +974,7 @@
           U.salvarJa(p);
           mostrarAvisos(todos).then(() => { draw(); window.scrollTo(0, 0); });
         } }, cur === 'decisao' ? 'Confirmar decisão' : cur === 'fds0' && !p.fds.analisada ? 'Continuar sem FDS' : 'Confirmar e avançar'));
-      root.appendChild(h('div', { class: 'top' }, h('div', {}, h('h1', {}, p.nome || 'Nova homologação'), h('p', {}, 'Assistente de homologação | a FDS responde o que consta nela, você informa o resto')), h('a', { class: 'btn ghost', href: '#/produto/' + p.id }, 'Sair e salvar')));
+      root.appendChild(h('div', { class: 'top' }, h('div', {}, h('h1', {}, p.nome || 'Nova homologação'), h('p', {}, 'Assistente de homologação | a FDS responde o que consta nela, você informa o resto')), (S.persistido(p.id) ? h('a', { class: 'btn ghost', href: '#/produto/' + p.id }, 'Sair e salvar') : h('a', { class: 'btn ghost', href: '#/produtos', title: 'Nada foi preenchido: o produto não entra na lista' }, 'Sair sem salvar'))));
       root.appendChild(h('div', { class: 'wiz' }, side, h('div', {}, body, nav)));
       if (avisos.length) mostrarAvisos(avisos);
     };

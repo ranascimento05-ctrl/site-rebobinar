@@ -369,7 +369,7 @@
     if (!E.entraConsultoria(p)) return null;
     const cfg = S.config(); const hoje = new Date().toISOString().slice(0, 10);
     const card = h('div', { class: 'card' }, h('h3', {}, 'PGR e PCMSO: fichas para as consultorias ', U.disc('SST')),
-      h('p', { class: 'small' }, 'Gere a ficha de cada consultoria, envie (o app abre o seu programa de e-mail; anexe a ficha em PDF) e registre o envio e o retorno. O painel "PGR e PCMSO" reúne todos os produtos.'));
+      h('p', { class: 'small' }, 'Gere a ficha de cada consultoria, envie e registre o envio e o retorno. "E-mail com a ficha em anexo" baixa um arquivo .eml que abre no Outlook já com o PDF anexado; "Abrir e-mail sem anexo" usa o seu programa de e-mail padrão e você anexa o PDF. O painel "PGR e PCMSO" reúne todos os produtos.'));
     E.CONS.forEach(([k, rot]) => {
       const c = E.consultoriaEstado(p, k); const dest = (cfg.consultorias || {})[k] || {};
       const tom = { nao_enviado: 'warn', enviado: c.atrasado ? 'crit' : 'info', retornou: 'ok', dispensado: 'info' }[c.sit];
@@ -381,6 +381,23 @@
         if (qual === 'retorno') sub.append(h('div', { class: 'grid g2' }, U.input(f, 'data', { type: 'date', label: 'Data do retorno' }), U.input(f, 'ref', { label: 'Documento ou referência do retorno (parecer, laudo, revisão do programa)' })), U.input(f, 'obs', { rows: 2, label: 'Observações do retorno' }), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { E.registrarRetornoConsultoria(p, k, { data: f.data, ref: f.ref, obs: f.obs }); U.salvarJa(p); O.route(); } }, 'Registrar o retorno')));
         if (qual === 'dispensa') sub.append(U.input(f, 'just', { rows: 2, label: 'Justificativa de que não se aplica a este produto' }), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { if (!String(f.just).trim()) { U.toast('Informe a justificativa.'); return; } E.dispensarConsultoria(p, k, f.just.trim()); U.salvarJa(p); O.route(); } }, 'Registrar como não se aplica')));
       };
+      // o mailto: não permite anexo: o arquivo .eml abre no Outlook (e em outros programas de e-mail) como rascunho já com a ficha em PDF anexada
+      const eml = async () => {
+        try {
+          U.toast('Gerando o e-mail com a ficha em anexo...');
+          const em = D.emailConsultoria(p, k); const nomePdf = (k === 'pgr' ? 'ficha-pgr-' : 'ficha-pcmso-') + slug(p.nome) + '.pdf';
+          const blob = await O.Pdf.blob(k === 'pgr' ? D.fichaPGR(p, S.produtos()) : D.fichaPCMSO(p, S.produtos()), 'Ficha para o ' + rot + ' | ' + p.nome);
+          const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+          const quebra = (t) => t.replace(/(.{76})/g, '$1\r\n');
+          const utf8 = (t) => b64(new TextEncoder().encode(t));
+          const bound = '=_quim360_' + Date.now().toString(36);
+          const linhas = ['To: ' + (em.para || ''), 'Subject: =?UTF-8?B?' + utf8(em.assunto) + '?=', 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bound + '"', '',
+            '--' + bound, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', quebra(utf8(em.corpo)), '',
+            '--' + bound, 'Content-Type: application/pdf; name="' + nomePdf + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + nomePdf + '"', '', quebra(b64(await blob.arrayBuffer())), '', '--' + bound + '--', ''];
+          R.baixar(new Blob([linhas.join('\r\n')], { type: 'message/rfc822' }), 'email-' + nomePdf.replace(/\.pdf$/, '') + '.eml');
+          U.toast('Abra o arquivo .eml baixado: o e-mail aparece pronto para enviar, com a ficha em PDF anexada.');
+        } catch (e) { console.error(e); U.toast('Não foi possível gerar o e-mail com anexo: ' + e.message + ' Use "Abrir e-mail" e anexe o PDF.'); }
+      };
       const email = () => { if (!dest.email) { U.toast('Cadastre o e-mail da consultoria em Configurações.'); return; } const em = D.emailConsultoria(p, k); location.href = 'mailto:' + em.para + '?subject=' + encodeURIComponent(em.assunto) + '&body=' + encodeURIComponent(em.corpo); };
       const docId = k === 'pgr' ? 'fichaPgr' : 'fichaPcmso';
       card.appendChild(h('div', { style: 'padding:10px 0;border-top:1px solid #26324d' },
@@ -389,7 +406,8 @@
         c.sit === 'dispensado' ? h('p', { class: 'small', style: 'margin:2px 0' }, 'Justificativa: ' + nzv(c.just)) : null,
         V.docBotoes(p, { id: docId, nome: 'Ficha para o ' + rot, fn: () => (k === 'pgr' ? D.fichaPGR(p, S.produtos()) : D.fichaPCMSO(p, S.produtos())) }),
         h('div', { class: 'row', style: 'margin-top:6px' },
-          c.sit !== 'retornou' && c.sit !== 'dispensado' ? h('button', { class: 'btn sm ghost', onclick: email }, 'Abrir e-mail para a consultoria') : null,
+          c.sit !== 'retornou' && c.sit !== 'dispensado' ? h('button', { class: 'btn sm', title: 'Baixa um arquivo .eml que abre no Outlook como rascunho, já com o PDF da ficha anexado', onclick: eml }, 'E-mail com a ficha em anexo (.eml)') : null,
+          c.sit !== 'retornou' && c.sit !== 'dispensado' ? h('button', { class: 'btn sm ghost', title: 'Abre o programa de e-mail sem anexo: anexe o PDF baixado', onclick: email }, 'Abrir e-mail sem anexo') : null,
           c.sit === 'nao_enviado' ? h('button', { class: 'btn sm', onclick: () => mostra('enviar') }, 'Marcar como enviado') : null,
           c.sit === 'enviado' ? h('button', { class: 'btn sm', onclick: () => mostra('retorno') }, 'Registrar retorno') : null,
           c.sit === 'nao_enviado' ? h('button', { class: 'btn sm ghost', onclick: () => mostra('dispensa') }, 'Não se aplica') : null,
@@ -745,6 +763,8 @@
     };
     root.appendChild(h('div', { class: 'row', style: 'margin-bottom:12px' }, h('input', { type: 'text', placeholder: 'Buscar por nome, fornecedor, ONU ou registro', style: 'max-width:380px', oninput: (e) => { st.q = e.target.value; draw(); } }),
       h('select', { style: 'max-width:240px', 'aria-label': 'Filtrar por status', onchange: (e) => { st.s = e.target.value; draw(); } }, h('option', { value: '' }, 'Todos os status'), Object.keys(D.STATUS).map((k) => h('option', { value: k }, D.STATUS[k][0])))));
+    { const vz = S.produtosVazios(); if (vz.length) root.appendChild(h('div', { style: 'margin-bottom:12px' }, U.alert('warn', vz.length + ' cadastro(s) vazio(s)', 'Produtos sem nome, sem FDS e sem nenhum dado, que sobraram de quando "Nova homologação" foi aberta e fechada sem preencher. A partir de agora um produto novo só entra na lista quando você começa a preencher.'),
+      h('button', { class: 'btn sm danger', onclick: async () => { if (await U.confirm('Remover cadastros vazios', 'Serão removidos ' + vz.length + ' cadastro(s) sem nenhum dado. Produtos com nome, FDS ou movimentos não são tocados.', 'Remover')) { S.removerVazios(); O.route(); } } }, 'Remover os cadastros vazios'))); }
     root.appendChild(lista); draw();
   };
 

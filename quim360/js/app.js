@@ -37,7 +37,7 @@
         case 'fila': V.fila(main); break;
         case 'produto': V.produto(main, parts[1], parts[2]); break;
         case 'doc': V.doc(main, parts[1], parts[2]); break;
-        case 'nova': { const p = O.Engine.novoProduto(); O.Store.salvarProduto(p); location.replace('#/homologar/' + p.id); return; }
+        case 'nova': { const p = O.Engine.novoProduto(); O.Store.rascunho(p); location.replace('#/homologar/' + p.id); return; } // só entra na lista quando a análise começa
         case 'homologar': O.Wizard.render(main, parts[1]); break;
         case 'fds': V.fds(main); break;
         case 'locais': V.locais(main); break;

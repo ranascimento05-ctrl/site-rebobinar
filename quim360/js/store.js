@@ -20,7 +20,7 @@
     },
   };
   function migrar(d) { let v = d.v || 1; while (v < SCHEMA_VERSION) { if (MIGRACOES[v]) d = MIGRACOES[v](d); v += 1; d.v = v; } return d; }
-  let mem = null; let somenteLeitura = false; let falhaGravacao = false; let avisoBackup = '';
+  let mem = null; let somenteLeitura = false; let falhaGravacao = false; let avisoBackup = ''; const rascunhos = {};
   // IndexedDB: um registro com o estado inteiro ("estado/principal") e as cópias automáticas ("backups/<slot>")
   const DB_NOME = 'quim360'; const SLOTS = ['migracao', 'importacao', 'apagar', 'localstorage', 'limpeza'];
   let db = null; let modo = 'ls'; let iniciado = false; let infoQuota = null; let bkMeta = {}; let usoCache = null; let cadeia = Promise.resolve(); let pendente = null;
@@ -156,15 +156,23 @@
     config() { return load().config; },
     setConfig(c) { load().config = { ...load().config, ...c }; save(); },
     produtos() { return load().produtos; },
-    produto(id) { return load().produtos.find((p) => p.id === id); },
+    produto(id) { return load().produtos.find((p) => p.id === id) || rascunhos[id]; },
+    // produto novo ainda sem nada preenchido fica só em memória (rascunho) e não aparece na lista de produtos
+    rascunho(p) { rascunhos[p.id] = p; },
+    persistido(id) { return load().produtos.some((p) => p.id === id); },
     salvarProduto(p) {
       if (!p || !p.id || !p.ghs) return; // só grava produtos de verdade (campos de Locais e Configurações usam objetos auxiliares)
       const d = load();
-      p.atualizadoEm = new Date().toISOString();
       const i = d.produtos.findIndex((x) => x.id === p.id);
+      if (i < 0 && O.Engine && O.Engine.produtoVazio && O.Engine.produtoVazio(p)) { rascunhos[p.id] = p; return; }
+      delete rascunhos[p.id];
+      p.atualizadoEm = new Date().toISOString();
       if (i >= 0) d.produtos[i] = p; else d.produtos.push(p);
       save();
     },
+    // cadastros vazios que ficaram de versões anteriores (sem nome, FDS ou qualquer dado)
+    produtosVazios() { return load().produtos.filter((p) => O.Engine && O.Engine.produtoVazio(p) && !(p.movs || []).length); },
+    removerVazios() { const d = load(); const n = d.produtos.length; d.produtos = d.produtos.filter((p) => !(O.Engine.produtoVazio(p) && !(p.movs || []).length)); if (d.produtos.length !== n) save(); return n - d.produtos.length; },
     removerProduto(id) { const d = load(); d.produtos = d.produtos.filter((p) => p.id !== id); save(); },
     proximoNumero() {
       const d = load(); d.seq += 1; save();
