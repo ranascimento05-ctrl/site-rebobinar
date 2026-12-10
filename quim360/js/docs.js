@@ -410,6 +410,14 @@
         if (E.mudancaSugestao(p, produtos).divergencias.length) add('Atualizar treinamento, ficha de emergência e rotulagem: o perfil do produto novo difere do substituído', 'Troca de produto | MOC', 'SST / Gestor da área', 'Antes do primeiro uso');
       }
     }
+    if (E.entraConsultoria(p)) {
+      const dc = (k) => ((O.Store.config().consultorias || {})[k] || {}).nome;
+      E.CONS.forEach(([k, rot]) => {
+        const c = E.consultoriaEstado(p, k);
+        if (c.sit === 'nao_enviado') add('Enviar a ficha do produto à consultoria do ' + rot + (dc(k) ? ' (' + dc(k) + ')' : ''), 'Consultoria do ' + rot + ' | Ficha do produto', 'Responsável técnico', '', 'Pendente');
+        else if (c.sit === 'enviado' && c.atrasado) add('Cobrar o retorno da consultoria do ' + rot + ': ficha enviada em ' + fmtData(c.enviadoEm) + ' (' + c.dias + ' dias)', 'Consultoria do ' + rot + ' | Retorno', 'Responsável técnico', '', 'Pendente');
+      });
+    }
     if (p.par.pgrIndicador === 'requer') add('Atualizar o PGR e o Inventário de Riscos com este produto antes da liberação de uso', 'NR-01 | Etapa 12', p.par.pgrResponsavel, p.par.pgrPrazo ? fmtData(p.par.pgrPrazo) : '', 'Pendente');
     if (E.cmrCarga(p) && !E.ehCarga(p)) { E.alternativas(p).itens.forEach((i) => add('Avaliar com o fornecedor e o solicitante alternativa a ' + i.nome + ' (orientações no relatório) e registrar o resultado', 'Etapa 7 | Substituição', 'Solicitante / SST', 'Em até 90 dias', 'Pendente')); add('Reavaliar periodicamente a viabilidade de substituição do agente CMR ou PFC', 'NR-01 | Hierarquia de controle', 'SST', 'A cada revisão do PGR', 'Pendente'); }
     if (E.cmrCarga(p)) {
@@ -1142,5 +1150,92 @@
     return B;
   }
 
-  O.Docs = { dossieLocal, dossieTerminal, listaInspecao, planoImplantacao, prontidaoGranel, compatTanque, vencimentos, vencimentosDoc, listaAcoesLocal, emailAcoesLocal, listaAcoes, emailAcoes, filaDoc, cenariosDoc, cenariosDoProduto, criterioRisco, analiseRiscoLocal, checklistLocal, signer, inventarioLocal, STATUS, analiseFds, quadroCompat, planoAcao, relatorio, fichaEmergencia, rotulagem, envelope, treinamento, solicitacaoFornecedor, fmtData, linkRegistro, agrupaP };
+  // ---------------------------------------------------------------- Fichas para as consultorias do PGR e do PCMSO
+  const GRUPOS_SAUDE = [
+    ['Toxicidade aguda', /^H3(0[0-2]|1[0-2]|3[0-2])$/], ['Corrosão e irritação da pele e dos olhos', /^H31[4589]$/], ['Sensibilização (pele H317, vias respiratórias H334)', /^H(317|334)$/],
+    ['Toxicidade para órgãos-alvo (STOT)', /^H(335|336|37[0-3])$/], ['Cancerígeno, mutagênico e tóxico à reprodução (CMR)', /^H(340|341|350|351|360|361|362)/], ['Perigo por aspiração', /^H304$/],
+  ];
+  function dadosFicha(p, k, produtos) {
+    const cfg = O.Store.config(); const dest = (cfg.consultorias || {})[k] || {}; const sg = signer(p); const loc = localDe(p); const s = p.fds.secoes || {};
+    const R = [];
+    const B = [capa(k === 'pgr' ? 'Ficha de produto químico para o PGR' : 'Ficha de produto químico para o PCMSO', 'QUIM 360 | Dados para a ' + (k === 'pgr' ? 'consultoria do PGR' : 'consultoria do PCMSO') + ' | ' + nz(p.nome), p, [['Destinatário', nz(dest.nome, 'consultoria do ' + (k === 'pgr' ? 'PGR' : 'PCMSO') + ' (não cadastrada em Configurações)')], ['Situação do produto', (STATUS[p.status] || STATUS.em_analise)[0]]])];
+    B.push({ t: 'p', text: 'Esta ficha reúne os dados do produto químico que a empresa homologou ou está homologando, para que a consultoria ' + (k === 'pgr' ? 'avalie o risco ocupacional, atualize o inventário de riscos e defina as medidas de prevenção do PGR' : 'avalie os agentes de risco à saúde e defina, com o médico responsável, os exames e o monitoramento do PCMSO') + '. Os dados vêm da FDS e das respostas do responsável técnico da empresa; o enquadramento final é da consultoria.' });
+    B.push({ t: 'h1', text: '1 Identificação do produto' });
+    B.push({ t: 'kv', rows: [['Produto', nz(p.nome)], ['Fornecedor', nz(p.fornecedor)], ['Código do fornecedor', nz(p.codigoFornecedor)], ['Registro de homologação', nz(p.dec.numero, 'ainda sem número')], ['Revisão e versão da FDS', (p.fds.dataRevisao ? fmtData(p.fds.dataRevisao) : '—') + ' | versão ' + nz(p.fds.versao)], ['Telefone de emergência do fornecedor', nz(p.emerg.telefoneFornecedor)], ['Estado físico', ({ liquido: 'Líquido', solido: 'Sólido' })[p.comp.estado] || '—'], ['pH', nz(p.fds.ph)]] });
+    B.push({ t: 'h1', text: '2 Onde e como é usado' });
+    B.push({ t: 'kv', rows: [['Natureza', p.natureza === 'carga' ? 'Produto armazenado ou movimentado pelo terminal (carga)' : 'Insumo de operação, manutenção, limpeza ou conservação'], ['Área e atividade', [p.ctx.area, p.ctx.atividade].filter(Boolean).join(' | ') || '—'], ['Finalidade', nz(p.finalidade)], ['Aplicação', nz(p.aplicacao)], ['Local de armazenamento', loc ? loc.nome + ' (' + loc.tipo + ')' : (p.armazenamento === 'granel' ? 'A granel, em tanque' : '—')]] });
+    B.push({ t: 'p', bold: true, text: 'Exposição dos trabalhadores (preencher pela empresa antes de enviar, se disponível)' });
+    B.push({ t: 'table', head: ['Função ou cargo exposto', 'Nº de expostos', 'Frequência (dias por semana)', 'Duração (horas por dia)', 'Via principal (inalatória, cutânea)'], widths: [30, 12, 20, 18, 20], rows: [[' ', ' ', ' ', ' ', ' '], [' ', ' ', ' ', ' ', ' '], [' ', ' ', ' ', ' ', ' ']], tall: true });
+    B.push({ t: 'h1', text: '3 Composição e perigos (FDS)' });
+    B.push({ t: 'kv', rows: [['Componentes (CAS)', (p.fds.cas || []).length ? p.fds.cas.join(', ') : '—'], ['Resumo da composição (Seção 3)', nz(p.fds.composicao)], ['Palavra de advertência', nz(p.ghs.palavra)], ['Frases H', (p.ghs.h || []).length ? p.ghs.h.map((h) => h + ' ' + (G.hText(h) || '')).join('\n') : '—']] });
+    const tri = E.triagem(p);
+    if (tri.criticos.length) B.push({ t: 'callout', tone: 'crit', title: 'Perigo CMR ou PFC sinalizado pela triagem', text: tri.criticos.map((c) => c.detalhe).join('; ') + '.' + (p.cmr && p.cmr.justificativa ? ' Justificativa da empresa: ' + p.cmr.justificativa : '') });
+    if (k === 'pgr') {
+      B.push({ t: 'h2', text: 'Perigos físicos e de transporte' });
+      B.push({ t: 'kv', rows: [['ONU, classe e grupo de embalagem', [p.imdg.onu && 'UN ' + p.imdg.onu, p.imdg.classe && 'classe ' + p.imdg.classe, p.imdg.pg && 'GE ' + p.imdg.pg].filter(Boolean).join(' | ') || 'Não regulado'], ['Ponto de fulgor', p.imdg.pontoFulgor !== '' && p.imdg.pontoFulgor != null ? p.imdg.pontoFulgor + ' °C' : '—'], ['NR-20', E.nr20(p).aplica ? E.nr20(p).categoria : 'Não aplicável pelos dados do app'], ['Perigo ao meio ambiente', sn(p.amb.risco)]] });
+      B.push({ t: 'h1', text: '4 Limites de exposição ocupacional' });
+      B.push({ t: 'kv', rows: [['Agente com limite NR-15 ou TLV (ACGIH)', sn(p.hig.tlv) + (p.hig.tlvAgentes ? ': ' + p.hig.tlvAgentes : '')], ['Parecer de Higiene Ocupacional', p.hig.tlv ? (p.hig.parecerExigidoOk ? 'Exigido e anexado' : 'Exigido e pendente') : 'Não exigido pela empresa'], ['Avaliação quantitativa (dosimetria ou varredura)', p.hig.dosimetria === true ? 'Sim, pendente' : p.hig.dosimetria === false ? 'Não exigida' + (p.hig.justificativa ? ': ' + p.hig.justificativa : '') : '—']] });
+      B.push({ t: 'h1', text: '5 Medidas de controle propostas pela empresa' });
+      B.push({ t: 'p', small: true, text: 'Hierarquia de controle (o que a empresa já registrou na homologação). A consultoria confirma, complementa ou corrige.' });
+      B.push({ t: 'table', head: ['Hierarquia de controle', 'Medida'], widths: [30, 70], rows: [['1 Substituição', nz(p.ocup.subst)], ['2 Controles de engenharia', nz(p.ocup.eng)], ['3 Controles administrativos', nz(p.ocup.adm)], ['4 EPI', nz(p.ocup.epi)]] });
+      if ((p.cmr && (p.cmr.controles || []).length) || E.cmrCarga(p)) B.push({ t: 'kv', rows: [['Controles de exposição a agentes CMR ou PFC', (p.cmr && (p.cmr.controles || []).length ? p.cmr.controles.map((x) => ((O.CMR_CONTROLES || []).find((y) => y[0] === x) || [x, x])[1]).join('; ') : '—')]] });
+      B.push({ t: 'h1', text: '6 Situação do PGR segundo a empresa' });
+      B.push({ t: 'kv', rows: [['Cobertura do PGR', ({ coberto: 'O PGR atual já cobre os perigos do produto', requer: 'Exige atualização', indefinido: 'Indefinida: depende da consultoria' })[p.hig.pgr] || '—'], ['Indicador do PGR', p.par.pgrIndicador === 'requer' ? 'Requer atualização' + (p.par.pgrPrazo ? ' | prazo ' + p.par.pgrPrazo : '') + (p.par.pgrResponsavel ? ' | responsável ' + p.par.pgrResponsavel : '') : p.par.pgrIndicador === 'nao_requer' ? 'Não requer atualização' + (p.par.tem ? ' (parecer anexo)' : ' (sem parecer; justificativa: ' + nz(p.par.pgrJustificativa, 'não registrada') + ')') : '—']] });
+      B.push({ t: 'h1', text: '7 Retorno da consultoria do PGR' });
+      B.push({ t: 'table', head: ['Item', 'Resposta da consultoria'], widths: [38, 62], rows: [['Risco identificado no inventário (agente, classificação)', ' '], ['Medidas de prevenção adicionais ou correções', ' '], ['Exige avaliação quantitativa?', ' '], ['O PGR foi atualizado? Documento e data', ' '], ['Observações', ' ']], tall: true });
+    } else {
+      B.push({ t: 'h1', text: '4 Efeitos à saúde segundo as frases H' });
+      const h = p.ghs.h || [];
+      B.push({ t: 'table', head: ['Categoria de efeito', 'Frases H presentes'], widths: [50, 50], rows: GRUPOS_SAUDE.map(([nome, re]) => [nome, h.filter((c) => re.test(c)).map((c) => c + ' ' + (G.hText(c) || '')).join('\n') || 'Nenhuma']) });
+      B.push({ t: 'h1', text: '5 Toxicologia, primeiros socorros e proteção (FDS)' });
+      B.push({ t: 'kv', rows: [['Informações toxicológicas (Seção 11)', corta(s[11], 1500) || 'Seção 11 não disponível no app.'], ['Primeiros socorros (Seção 4)', corta(s[4], 900) || '—'], ['Limites de exposição e proteção individual (Seção 8)', corta(s[8], 1200) || '—']] });
+      B.push({ t: 'h1', text: '6 Limites de exposição e medidas da empresa' });
+      B.push({ t: 'kv', rows: [['Agente com limite NR-15 ou TLV (ACGIH)', sn(p.hig.tlv) + (p.hig.tlvAgentes ? ': ' + p.hig.tlvAgentes : '')], ['EPI definido pela empresa', nz(p.ocup.epi)], ['Controles administrativos', nz(p.ocup.adm)], ['Avaliação quantitativa (dosimetria ou varredura)', p.hig.dosimetria === true ? 'Sim, pendente' : p.hig.dosimetria === false ? 'Não exigida' : '—']] });
+      B.push({ t: 'h1', text: '7 Retorno da consultoria do PCMSO' });
+      B.push({ t: 'p', small: true, text: 'A definição de exames, periodicidade e monitoramento biológico é do médico responsável pelo PCMSO. O app só entrega os dados do produto.' });
+      B.push({ t: 'table', head: ['Item', 'Resposta da consultoria e do médico responsável'], widths: [38, 62], rows: [['Agente de risco à saúde considerado', ' '], ['Exames clínicos e complementares indicados', ' '], ['Periodicidade e monitoramento biológico (quando houver indicador)', ' '], ['Funções ou grupos expostos a incluir no programa', ' '], ['O PCMSO foi atualizado? Documento e data', ' '], ['Observações', ' ']], tall: true });
+    }
+    B.push({ t: 'p', small: true, text: 'Os dados são da FDS do fornecedor e das respostas da empresa na homologação. Responsável pelo envio: ' + nz(sg.nome) + (sg.funcao ? ', ' + sg.funcao : '') + '. Devolver preenchido e assinado.' });
+    B.push({ t: 'sign', rows: [[sg.nome, sg.funcao], ['Responsável da consultoria (nome e registro profissional)', '']] });
+    return B;
+  }
+  // e-mail para a consultoria (o app abre o programa de e-mail; a ficha em PDF é anexada pelo usuário)
+  function emailConsultoria(p, k) {
+    const cfg = O.Store.config(); const dest = (cfg.consultorias || {})[k] || {}; const sg = signer(p); const rot = k === 'pgr' ? 'PGR' : 'PCMSO';
+    const L = ['Prezados' + (dest.nome ? ' (' + dest.nome + ')' : '') + ',', '', 'Encaminho a ficha do produto químico abaixo, para avaliação no ' + rot + ' da empresa' + (cfg.organizacao ? ' (' + cfg.organizacao + ')' : '') + '.', '',
+      'PRODUTO', 'Nome: ' + nz(p.nome), 'Fornecedor: ' + nz(p.fornecedor), 'Registro de homologação: ' + nz(p.dec.numero, 'ainda sem número'), 'Frases H: ' + ((p.ghs.h || []).join(' ') || '—'), 'Uso: ' + ([p.ctx.area, p.ctx.atividade].filter(Boolean).join(' | ') || '—'), '',
+      'A ficha completa segue em anexo (PDF), com o quadro para o retorno de vocês. Peço que devolvam preenchido, com o parecer e, se houver, o documento do ' + rot + ' atualizado.', '', 'Atenciosamente,', sg.nome || '[nome]', sg.funcao + (sg.registro ? ' | ' + sg.registro : '')];
+    if (cfg.organizacao) L.push(cfg.organizacao);
+    return { para: dest.email || '', assunto: '[QUIM 360] Ficha para o ' + rot + ' | ' + nz(p.nome), corpo: L.join('\n') };
+  }
+  const fichaPGR = (p, produtos) => dadosFicha(p, 'pgr', produtos);
+  const fichaPCMSO = (p, produtos) => dadosFicha(p, 'pcmso', produtos);
+
+  // controle consolidado dos envios às consultorias do PGR e do PCMSO
+  // filtro: { k: 'pgr' | 'pcmso' | '' (ambas), sit: situação | 'atrasado' | '' (todas) }
+  function linhasConsultorias(produtos, filtro) {
+    filtro = filtro || {};
+    return (produtos || []).filter(E.entraConsultoria).filter((p) => {
+      const ks = filtro.k ? [filtro.k] : ['pgr', 'pcmso'];
+      if (!filtro.sit) return true;
+      return ks.some((k) => { const c = E.consultoriaEstado(p, k); return filtro.sit === 'atrasado' ? c.atrasado : c.sit === filtro.sit; });
+    });
+  }
+  function controleConsultorias(produtos, filtro) {
+    filtro = filtro || {}; const cfg = O.Store.config(); const sg = signer(null); const lista = linhasConsultorias(produtos, filtro);
+    const pseudo = { nome: 'Controle de envios', dec: { numero: '' }, rotulo: 'Escopo', pseudo: true };
+    const cont = (k) => { const o = { nao_enviado: 0, enviado: 0, retornou: 0, dispensado: 0, atrasado: 0 }; (produtos || []).filter(E.entraConsultoria).forEach((p) => { const c = E.consultoriaEstado(p, k); o[c.sit]++; if (c.atrasado) o.atrasado++; }); return o; };
+    const cp = cont('pgr'), cm = cont('pcmso');
+    const nome = (k) => ((cfg.consultorias || {})[k] || {}).nome || 'não cadastrada';
+    const B = [capa('Controle de envios ao PGR e ao PCMSO', 'QUIM 360 | Fichas dos produtos enviadas às consultorias', pseudo, [['PGR', nome('pgr')], ['PCMSO', nome('pcmso')], ['Produtos listados', String(lista.length)]])];
+    B.push({ t: 'table', head: ['', 'A enviar', 'Aguardando retorno', 'Atrasados (acima de ' + (Number(cfg.diasRetornoConsultoria) || 15) + ' dias)', 'Retorno recebido', 'Não se aplica'], widths: [16, 14, 20, 24, 14, 12], rows: [['PGR', String(cp.nao_enviado), String(cp.enviado), String(cp.atrasado), String(cp.retornou), String(cp.dispensado)], ['PCMSO', String(cm.nao_enviado), String(cm.enviado), String(cm.atrasado), String(cm.retornou), String(cm.dispensado)]] });
+    const cel = (p, k) => { const c = E.consultoriaEstado(p, k); return c.rotulo + (c.sit === 'enviado' && c.enviadoEm ? ' em ' + fmtData(c.enviadoEm) + (c.dias != null ? ' (' + c.dias + ' dia(s)' + (c.atrasado ? ', atrasado' : '') + ')' : '') : '') + (c.sit === 'retornou' && c.retornoEm ? ' em ' + fmtData(c.retornoEm) + (c.ref ? ' | ' + c.ref : '') : '') + (c.sit === 'dispensado' ? ': ' + nz(c.just) : ''); };
+    B.push({ t: 'h1', text: 'Produtos' + (filtro.sit ? ' (filtro: ' + (filtro.sit === 'atrasado' ? 'retorno atrasado' : (E.CONS_SIT.find((x) => x[0] === filtro.sit) || [0, filtro.sit])[1]) + (filtro.k ? ', ' + filtro.k.toUpperCase() : '') + ')' : '') });
+    B.push(lista.length ? { t: 'table', head: ['Produto', 'Registro', 'Situação do produto', 'PGR', 'PCMSO'], widths: [24, 14, 14, 24, 24], rows: lista.map((p) => [p.nome, nz(p.dec.numero), (STATUS[p.status] || STATUS.em_analise)[0], cel(p, 'pgr'), cel(p, 'pcmso')]) } : { t: 'p', text: 'Nenhum produto neste filtro.' });
+    B.push({ t: 'p', small: true, text: 'Emitido em ' + fmtData(new Date().toISOString()) + '. O retorno das consultorias é registrado no app; a decisão técnica (PGR e PCMSO) é dos profissionais responsáveis.' });
+    B.push({ t: 'sign', rows: [[sg.nome, sg.funcao]] });
+    return B;
+  }
+
+  O.Docs = { emailConsultoria, fichaPGR, fichaPCMSO, controleConsultorias, linhasConsultorias, dossieLocal, dossieTerminal, listaInspecao, planoImplantacao, prontidaoGranel, compatTanque, vencimentos, vencimentosDoc, listaAcoesLocal, emailAcoesLocal, listaAcoes, emailAcoes, filaDoc, cenariosDoc, cenariosDoProduto, criterioRisco, analiseRiscoLocal, checklistLocal, signer, inventarioLocal, STATUS, analiseFds, quadroCompat, planoAcao, relatorio, fichaEmergencia, rotulagem, envelope, treinamento, solicitacaoFornecedor, fmtData, linkRegistro, agrupaP };
 })(window.O360 = window.O360 || {});

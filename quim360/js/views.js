@@ -364,6 +364,73 @@
   // ------------------------------------------------------------ estoque: entradas, ajustes e saídas
   // saldo atual do produto, para a lista de Produtos e para o resumo (só insumos; a carga do terminal não é controlada aqui)
   const fmtN = (n) => (n == null ? '' : (Math.round(n * 100) / 100).toLocaleString('pt-BR'));
+  // fichas e retorno das consultorias do PGR e do PCMSO, por produto
+  V.consultoriasCard = (p) => {
+    if (!E.entraConsultoria(p)) return null;
+    const cfg = S.config(); const hoje = new Date().toISOString().slice(0, 10);
+    const card = h('div', { class: 'card' }, h('h3', {}, 'PGR e PCMSO: fichas para as consultorias ', U.disc('SST')),
+      h('p', { class: 'small' }, 'Gere a ficha de cada consultoria, envie (o app abre o seu programa de e-mail; anexe a ficha em PDF) e registre o envio e o retorno. O painel "PGR e PCMSO" reúne todos os produtos.'));
+    E.CONS.forEach(([k, rot]) => {
+      const c = E.consultoriaEstado(p, k); const dest = (cfg.consultorias || {})[k] || {};
+      const tom = { nao_enviado: 'warn', enviado: c.atrasado ? 'crit' : 'info', retornou: 'ok', dispensado: 'info' }[c.sit];
+      const f = { data: hoje, ref: c.ref || '', obs: '', just: c.just || '' };
+      const sub = h('div');
+      const mostra = (qual) => {
+        sub.innerHTML = '';
+        if (qual === 'enviar') sub.append(h('div', { class: 'grid g2' }, U.input(f, 'data', { type: 'date', label: 'Data do envio' })), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { E.registrarEnvioConsultoria(p, k, { data: f.data, para: dest.email }); U.salvarJa(p); O.route(); } }, 'Confirmar o envio')));
+        if (qual === 'retorno') sub.append(h('div', { class: 'grid g2' }, U.input(f, 'data', { type: 'date', label: 'Data do retorno' }), U.input(f, 'ref', { label: 'Documento ou referência do retorno (parecer, laudo, revisão do programa)' })), U.input(f, 'obs', { rows: 2, label: 'Observações do retorno' }), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { E.registrarRetornoConsultoria(p, k, { data: f.data, ref: f.ref, obs: f.obs }); U.salvarJa(p); O.route(); } }, 'Registrar o retorno')));
+        if (qual === 'dispensa') sub.append(U.input(f, 'just', { rows: 2, label: 'Justificativa de que não se aplica a este produto' }), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { if (!String(f.just).trim()) { U.toast('Informe a justificativa.'); return; } E.dispensarConsultoria(p, k, f.just.trim()); U.salvarJa(p); O.route(); } }, 'Registrar como não se aplica')));
+      };
+      const email = () => { if (!dest.email) { U.toast('Cadastre o e-mail da consultoria em Configurações.'); return; } const em = D.emailConsultoria(p, k); location.href = 'mailto:' + em.para + '?subject=' + encodeURIComponent(em.assunto) + '&body=' + encodeURIComponent(em.corpo); };
+      const docId = k === 'pgr' ? 'fichaPgr' : 'fichaPcmso';
+      card.appendChild(h('div', { style: 'padding:10px 0;border-top:1px solid #26324d' },
+        h('div', { class: 'row' }, h('b', {}, 'Ficha para a consultoria do ' + rot), h('span', { class: 'small' }, dest.nome ? '(' + dest.nome + ')' : '(consultoria não cadastrada em Configurações)'), h('span', { class: 'spacer' }), U.badge(tom, c.rotulo + (c.sit === 'enviado' && c.enviadoEm ? ' desde ' + D.fmtData(c.enviadoEm) + (c.dias != null ? ' (' + c.dias + ' dia(s))' : '') : '') + (c.sit === 'retornou' && c.retornoEm ? ' em ' + D.fmtData(c.retornoEm) : ''))),
+        c.sit === 'retornou' && (c.ref || c.obs) ? h('p', { class: 'small', style: 'margin:2px 0' }, [c.ref, c.obs].filter(Boolean).join(' | ')) : null,
+        c.sit === 'dispensado' ? h('p', { class: 'small', style: 'margin:2px 0' }, 'Justificativa: ' + nzv(c.just)) : null,
+        V.docBotoes(p, { id: docId, nome: 'Ficha para o ' + rot, fn: () => (k === 'pgr' ? D.fichaPGR(p, S.produtos()) : D.fichaPCMSO(p, S.produtos())) }),
+        h('div', { class: 'row', style: 'margin-top:6px' },
+          c.sit !== 'retornou' && c.sit !== 'dispensado' ? h('button', { class: 'btn sm ghost', onclick: email }, 'Abrir e-mail para a consultoria') : null,
+          c.sit === 'nao_enviado' ? h('button', { class: 'btn sm', onclick: () => mostra('enviar') }, 'Marcar como enviado') : null,
+          c.sit === 'enviado' ? h('button', { class: 'btn sm', onclick: () => mostra('retorno') }, 'Registrar retorno') : null,
+          c.sit === 'nao_enviado' ? h('button', { class: 'btn sm ghost', onclick: () => mostra('dispensa') }, 'Não se aplica') : null,
+          c.sit === 'enviado' ? h('button', { class: 'btn sm ghost', onclick: () => mostra('enviar') }, 'Registrar novo envio') : null,
+          c.sit === 'retornou' || c.sit === 'dispensado' ? h('button', { class: 'btn sm ghost', onclick: () => { E.reabrirConsultoria(p, k); U.salvarJa(p); O.route(); } }, 'Reabrir') : null),
+        sub));
+    });
+    return card;
+  };
+  const nzv = (v) => (v === undefined || v === null || v === '' ? '—' : v);
+
+  // painel consolidado: quais produtos já foram enviados, estão aguardando retorno ou ainda faltam
+  V.consultorias = (root) => {
+    root.appendChild(head('PGR e PCMSO', 'Controle dos envios das fichas às consultorias e dos retornos'));
+    const st = { k: '', sit: '' }; const area = h('div');
+    const draw = () => {
+      area.innerHTML = '';
+      const todos = S.produtos().filter(E.entraConsultoria);
+      const cont = (k) => { const o = { nao_enviado: 0, enviado: 0, retornou: 0, dispensado: 0, atrasado: 0 }; todos.forEach((p) => { const c = E.consultoriaEstado(p, k); o[c.sit]++; if (c.atrasado) o.atrasado++; }); return o; };
+      const kpi = (rot, k) => { const c = cont(k); return h('div', { class: 'card' }, h('h4', {}, rot + ' ' + (((S.config().consultorias || {})[k] || {}).nome ? '(' + S.config().consultorias[k].nome + ')' : '(consultoria não cadastrada)')),
+        h('div', { class: 'grid g4' }, [['A enviar', c.nao_enviado, 'warn', 'nao_enviado'], ['Aguardando retorno', c.enviado, 'info', 'enviado'], ['Retorno atrasado', c.atrasado, 'crit', 'atrasado'], ['Retorno recebido', c.retornou, 'ok', 'retornou']].map((x) => h('button', { class: 'kpi ' + x[2], style: 'cursor:pointer;text-align:left', onclick: () => { st.k = k; st.sit = x[3]; fk.value = k; fs.value = x[3]; draw(); } }, h('b', {}, x[1]), h('span', {}, x[0])))));
+      };
+      area.append(h('div', { class: 'grid g2', style: 'margin-bottom:12px' }, kpi('PGR', 'pgr'), kpi('PCMSO', 'pcmso')));
+      const lista = D.linhasConsultorias(S.produtos(), st);
+      const celula = (p, k) => {
+        const c = E.consultoriaEstado(p, k); const tom = { nao_enviado: 'warn', enviado: c.atrasado ? 'crit' : 'info', retornou: 'ok', dispensado: 'info' }[c.sit];
+        const hoje = new Date().toISOString().slice(0, 10);
+        return h('td', {}, U.badge(tom, c.rotulo), c.sit === 'enviado' && c.enviadoEm ? h('div', { class: 'small' }, 'desde ' + D.fmtData(c.enviadoEm) + ' (' + c.dias + ' dia(s)' + (c.atrasado ? ', atrasado' : '') + ')') : null, c.sit === 'retornou' && c.retornoEm ? h('div', { class: 'small' }, 'em ' + D.fmtData(c.retornoEm) + (c.ref ? ' | ' + c.ref : '')) : null,
+          c.sit === 'nao_enviado' ? h('button', { class: 'btn sm ghost', style: 'margin-top:4px', onclick: () => { E.registrarEnvioConsultoria(p, k, { data: hoje }); S.salvarProduto(p); draw(); } }, 'Marcar enviado hoje') : null,
+          c.sit === 'enviado' ? h('button', { class: 'btn sm ghost', style: 'margin-top:4px', onclick: () => { E.registrarRetornoConsultoria(p, k, { data: hoje }); S.salvarProduto(p); draw(); } }, 'Registrar retorno hoje') : null);
+      };
+      area.appendChild(lista.length ? h('div', { class: 'card scroll' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Produto', 'Registro', 'Situação', 'PGR', 'PCMSO'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, lista.map((p) => h('tr', {}, h('td', {}, h('a', { href: '#/produto/' + p.id }, p.nome || 'Sem nome'), h('div', { class: 'small' }, p.fornecedor)), h('td', { class: 'mono' }, p.dec.numero || '—'), h('td', {}, U.statusBadge(p.status)), celula(p, 'pgr'), celula(p, 'pcmso')))))) : h('div', { class: 'empty' }, todos.length ? 'Nenhum produto neste filtro.' : 'Nenhum produto com FDS lida ainda.'));
+    };
+    const fk = h('select', { 'aria-label': 'Consultoria' }, h('option', { value: '' }, 'PGR e PCMSO'), h('option', { value: 'pgr' }, 'Só PGR'), h('option', { value: 'pcmso' }, 'Só PCMSO'));
+    const fs = h('select', { 'aria-label': 'Situação' }, h('option', { value: '' }, 'Todas as situações'), E.CONS_SIT.map((x) => h('option', { value: x[0] }, x[1])), h('option', { value: 'atrasado' }, 'Retorno atrasado'));
+    fk.addEventListener('change', () => { st.k = fk.value; draw(); }); fs.addEventListener('change', () => { st.sit = fs.value; draw(); });
+    root.appendChild(h('div', { class: 'row', style: 'margin-bottom:10px' }, fk, fs, h('span', { class: 'spacer' }), V.docBotoes({ nome: 'controle-pgr-pcmso', id: 'ctl' }, { id: 'controleConsultorias', nome: 'Controle de envios ao PGR e ao PCMSO', fn: () => D.controleConsultorias(S.produtos(), st) }, true)));
+    root.appendChild(area); draw();
+  };
+
   V.estoqueResumo = (p) => {
     if (!E.controlaEstoque(p)) return h('span', { class: 'small', title: 'Carga do terminal: o estoque é controlado em outro sistema' }, 'Não controlado (carga)');
     const s = E.saldoEstoque(p);
@@ -542,6 +609,8 @@
     c.push({ id: 'quadro', nome: 'Quadro de compatibilidade', desc: 'Este produto e os homologados comparados dois a dois, com grupos que podem dividir o setor de armazém.', fn: () => D.quadroCompat(p, prods), on: E.estoqueAtivo(prods).filter((x) => x.id !== p.id && x.armazenamento !== 'granel').length >= 1 && p.armazenamento !== 'granel' });
     c.push({ id: 'implantacao', nome: 'Plano de implantação do produto a granel', desc: 'Prontidão para receber o produto, plano de treinamento por público, cenários da brigada, verificação de aprendizado e lista de presença.', fn: () => D.planoImplantacao(p, prods), on: p.armazenamento === 'granel' && !!(p.fds.analisada || p.nome) });
     c.push({ id: 'compatTanque', nome: 'Análise de compatibilidade do produto a granel', desc: 'Produto contra cada bacia e contra os produtos do terminal, consultas externas registradas e cenário de vazamento simultâneo de tanques.', fn: () => D.compatTanque(p, prods), on: p.armazenamento === 'granel' && !!(p.fds.analisada || p.nome) });
+    c.push({ id: 'fichaPgr', nome: 'Ficha para a consultoria do PGR', desc: 'Dados do produto para o inventário de riscos do PGR: identificação, uso, perigos, limites de exposição, controles propostos e quadro de retorno da consultoria.', fn: () => D.fichaPGR(p, prods), on: E.entraConsultoria(p) });
+    c.push({ id: 'fichaPcmso', nome: 'Ficha para a consultoria do PCMSO', desc: 'Dados do produto para o PCMSO: efeitos à saúde por frase H, toxicologia, primeiros socorros, limites e quadro de retorno da consultoria e do médico responsável.', fn: () => D.fichaPCMSO(p, prods), on: E.entraConsultoria(p) });
     c.push({ id: 'plano', nome: 'Plano de ação', desc: 'Ações, origem, responsável e prazo para colocar o produto em uso (ou encerrar, se reprovado).', fn: () => D.planoAcao(p, prods), on: decidido });
     c.push({ id: 'ficha', nome: 'Ficha de emergência', desc: 'Estrutura NBR 7503 e Manual ABIQUIM: riscos, isolamento, fogo, derramamento, primeiros socorros.', fn: () => D.fichaEmergencia(p), on: ok || lida });
     c.push({ id: 'rotulo', nome: 'Rotulagem', desc: 'Rótulo GHS (NBR 14725), etiqueta de uso (NR-26) e rótulos de risco (NBR 7500).', fn: () => D.rotulagem(p), on: ok || lida });
@@ -628,6 +697,9 @@
       h('div', { class: 'kpi ok' }, h('b', {}, cnt('homologado')), h('span', {}, 'Homologados')),
       h('div', { class: 'kpi warn' }, h('b', {}, cnt('condicionado') + cnt('pendente') + cnt('em_analise')), h('span', {}, 'Condicionados, pendentes e em análise')),
       h('div', { class: 'kpi crit' }, h('b', {}, cnt('reprovado')), h('span', {}, 'Reprovados'))));
+    { const todos = ps.filter(E.entraConsultoria); const c = (k, sit) => todos.filter((p) => (sit === 'atrasado' ? E.consultoriaEstado(p, k).atrasado : E.consultoriaEstado(p, k).sit === sit)).length;
+      if (todos.length) root.appendChild(h('div', { class: 'card', style: 'margin-bottom:14px' }, h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, 'PGR e PCMSO: consultorias'), h('span', { class: 'spacer' }), h('a', { class: 'btn sm', href: '#/consultorias' }, 'Abrir o controle')),
+        h('p', { class: 'small', style: 'margin:6px 0 0' }, 'PGR: ' + c('pgr', 'nao_enviado') + ' a enviar, ' + c('pgr', 'enviado') + ' aguardando retorno (' + c('pgr', 'atrasado') + ' atrasado(s)), ' + c('pgr', 'retornou') + ' com retorno. PCMSO: ' + c('pcmso', 'nao_enviado') + ' a enviar, ' + c('pcmso', 'enviado') + ' aguardando retorno (' + c('pcmso', 'atrasado') + ' atrasado(s)), ' + c('pcmso', 'retornou') + ' com retorno.'))); }
     root.appendChild(V.vencimentosCard());
     const lim = S.config().anosValidadeFDS;
     const alertas = [];
@@ -712,6 +784,7 @@
         h('div', { class: 'card' }, h('h3', {}, 'Transporte ', U.disc('PSM')), kv([['ONU', p.imdg.onu], ['Nome', p.imdg.nome], ['Classe', p.imdg.classe], ['Grupo de embalagem', p.imdg.pg], ['Número de risco', p.imdg.numeroRisco], ['NR-20', n20.aplica ? n20.categoria : 'Não aplicável pelo ponto de fulgor']])),
         h('div', { class: 'card' }, h('h3', {}, 'Triagem CMR e PFC'), av.tri.criticos.length ? U.alert('warn', 'Gatilho de reprovação automática (CMR ou PFC)', av.tri.criticos.map((c) => c.detalhe).concat(['Apenas sinalizado: a decisão é do responsável técnico, com justificativa, controles de exposição e parecer de Higiene Ocupacional.'])) : U.alert('ok', 'Sem evidência de cancerígeno, mutagênico, teratogênico ou PFC', 'Com base nas frases H, nos CAS e no texto da FDS analisada.'))));
       { const alt = V.alternativasCard(p, false); if (alt) root.appendChild(alt); }
+      { const cc = V.consultoriasCard(p); if (cc) root.appendChild(cc); }
       root.appendChild(V.estoqueCard(p));
     } else if (tab === 'acoes') {
       root.appendChild(V.acoesCard(p));
@@ -1105,6 +1178,15 @@
       h('button', { class: 'btn', onclick: () => R.baixar(new Blob([S.exportar()], { type: 'application/json' }), 'quim360-dados-' + new Date().toISOString().slice(0, 10) + '.json') }, 'Exportar JSON'), h('button', { class: 'btn ghost', onclick: () => file.click() }, 'Importar JSON'), file,
       h('button', { class: 'btn ghost', onclick: async () => { if (await U.confirm('Carregar demonstração', 'Serão adicionados 2 locais e 2 produtos fictícios.', 'Carregar')) { O.Demo.criar(); O.route(); } } }, 'Carregar demonstração'),
       h('button', { class: 'btn danger', onclick: async () => { if (await U.confirm('Apagar tudo', 'Todos os produtos, locais e configurações deste navegador serão apagados. Uma cópia automática fica guardada para restaurar.', 'Apagar')) { S.limpar(); O.route(); } } }, 'Apagar tudo'))));
+
+    // consultorias do PGR e do PCMSO
+    {
+      c.consultorias = c.consultorias || {}; ['pgr', 'pcmso'].forEach((k) => { c.consultorias[k] = Object.assign({ nome: '', email: '' }, c.consultorias[k]); });
+      root.appendChild(h('div', { class: 'card' }, h('h3', {}, 'Consultorias do PGR e do PCMSO'), h('p', { class: 'small' }, 'Cadastre quem elabora cada programa. O nome vai nas fichas, e o e-mail abre o seu programa de e-mail na hora de enviar (o app não envia sozinho). O controle de envios fica no menu "PGR e PCMSO".'),
+        h('div', { class: 'grid g2' }, U.input(holder, 'c.consultorias.pgr.nome', { label: 'Consultoria do PGR (nome)', onInput: save }), U.input(holder, 'c.consultorias.pgr.email', { label: 'E-mail da consultoria do PGR', onInput: save }),
+          U.input(holder, 'c.consultorias.pcmso.nome', { label: 'Consultoria do PCMSO (nome)', onInput: save }), U.input(holder, 'c.consultorias.pcmso.email', { label: 'E-mail da consultoria do PCMSO', onInput: save })),
+        h('div', { class: 'grid g3' }, U.input(holder, 'c.diasRetornoConsultoria', { type: 'number', label: 'Prazo de retorno (dias): depois disso o envio é marcado como atrasado', onInput: () => { holder.c.diasRetornoConsultoria = Number(holder.c.diasRetornoConsultoria) || 15; save(); } }))));
+    }
 
     // limpeza seletiva da base: mantém só os produtos escolhidos e renumera os registros
     {

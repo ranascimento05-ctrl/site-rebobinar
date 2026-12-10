@@ -65,7 +65,7 @@
     logoDoc: '', logoDocW: 0, logoDocH: 0, capaClara: false,
     bibliotecaCenarios: [],
     contatos: [],
-    alertaDias: 30, alertaDiasFds: 90, alertaDiasBacia: 30, lembreteBackupDias: 30, ultimoBackup: '',
+    alertaDias: 30, alertaDiasFds: 90, alertaDiasBacia: 30, consultorias: { pgr: { nome: '', email: '' }, pcmso: { nome: '', email: '' } }, diasRetornoConsultoria: 15, lembreteBackupDias: 30, ultimoBackup: '',
   };
 
   function blank() { return { v: SCHEMA_VERSION, seq: 0, produtos: [], locais: [], fila: [], bacias: [], consultas: {}, config: { ...DEFAULT_CFG } }; }

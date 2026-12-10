@@ -25,6 +25,11 @@ Regras de negócio e de engenharia do QUIM 360 que **não devem ser quebradas**,
 - Nenhuma pergunta obrigatória pode ficar para o fim: ao confirmar a decisão, o app **reabre a primeira etapa** que ficou sem resposta obrigatória e mostra o que falta. A decisão também traz atalhos "Resolver na etapa" para pendências e alertas.
 - A automação do passo a passo só confirma sozinha a etapa que a FDS responde por inteiro; o que só o analista sabe (quantidade, estoque, local, PGR, decisão) para a automação.
 
+## 2c. PGR e PCMSO
+
+- São **duas consultorias** (PGR e PCMSO), cada uma com a sua ficha do produto e o seu controle de envio e retorno. O app gera a ficha e controla os envios, mas **não envia sozinho** (abre o programa de e-mail) e **não decide**: o enquadramento do risco e os exames são da consultoria e do médico responsável.
+- Situações por produto e consultoria: a enviar, aguardando retorno (atrasado depois do prazo configurado), retorno recebido e não se aplica (com justificativa). O retorno do PGR vira o parecer arquivado (passo 12.1).
+
 ## 3. Norma e fonte de cada regra
 
 - **NBR 17160:2024** é de armazenamento de produtos químicos **embalados**. As tabelas (`data/nbr17160.js`) vêm de exemplar licenciado: conferir qualquer alteração contra o PDF, nunca reescrever de memória. A classe de armazenamento é o primeiro perigo aplicável no fluxograma do Anexo D.

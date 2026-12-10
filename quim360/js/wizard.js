@@ -784,6 +784,8 @@
           if (p.mudanca.situacao === 'dispensado') w.appendChild(U.input(p, 'mudanca.just', { rows: 2, label: 'Justificativa da dispensa' }));
           else if (p.mudanca.situacao && p.mudanca.situacao !== 'concluido') w.appendChild(U.alert('info', 'MOC pendente', 'O produto sairá como condicionado enquanto o MOC não for concluído. Nada é bloqueado: a decisão é do responsável técnico.'));
         } else if (p.mudanca.exige === false) w.appendChild(U.input(p, 'mudanca.just', { rows: 2, label: 'Justificativa de que não há mudança a gerenciar' }));
+        // fichas para as consultorias do PGR e do PCMSO
+        { const cc = O.Views.consultoriasCard(p); if (cc) w.appendChild(cc); }
         return w;
       },
       validar: (p) => [p.par.tem === null && 'Responda 12.1.', !p.par.pgrIndicador && 'Registre o indicador do PGR (12.2).', p.par.pgrIndicador === 'requer' && (!p.par.pgrPrazo || !p.par.pgrResponsavel) && 'Informe prazo e responsável pela atualização do PGR.', p.par.pgrIndicador === 'nao_requer' && !p.par.tem && !String(p.par.pgrJustificativa || '').trim() && 'Sem parecer arquivado: registre a justificativa de que o PGR não muda (12.2).', E.mudancaDe(p).exige == null && E.mudancaSugestao(p, S.produtos()).sugere && 'Responda 12.3 (gestão de mudança).', E.mudancaDe(p).exige === true && !E.mudancaDe(p).situacao && 'Informe a situação do MOC (12.3).'].filter(Boolean),

@@ -719,6 +719,31 @@
     return out;
   }
 
+  // ---------- Consultorias do PGR e do PCMSO: envio da ficha do produto e retorno ----------
+  const CONS = [['pgr', 'PGR'], ['pcmso', 'PCMSO']];
+  const CONS_SIT = [['nao_enviado', 'A enviar'], ['enviado', 'Enviado, aguardando retorno'], ['retornou', 'Retorno recebido'], ['dispensado', 'Não se aplica']];
+  function consultoriaDe(p, k) { return Object.assign({ sit: 'nao_enviado', enviadoEm: '', retornoEm: '', ref: '', obs: '', just: '', hist: [] }, (p.consultorias || {})[k] || {}); }
+  // produtos que entram no controle: com a FDS lida e não reprovados nem já constantes da lista de homologados
+  function entraConsultoria(p) { return !!(p.fds && p.fds.analisada) && !['reprovado', 'na_lista'].includes(p.status); }
+  function consultoriaEstado(p, k) {
+    const c = consultoriaDe(p, k); const lim = Number(O.Store.config().diasRetornoConsultoria) || 15;
+    const dias = c.sit === 'enviado' && c.enviadoEm ? Math.floor((Date.now() - new Date(c.enviadoEm).getTime()) / 86400000) : null;
+    return Object.assign({}, c, { rotulo: (CONS_SIT.find((x) => x[0] === c.sit) || [0, c.sit])[1], dias, atrasado: dias != null && dias > lim, limite: lim });
+  }
+  function movConsultoria(p, k, evento, extra) {
+    p.consultorias = p.consultorias || {}; const c = p.consultorias[k] = consultoriaDe(p, k);
+    c.hist = (c.hist || []).concat([Object.assign({ em: new Date().toISOString(), evento }, extra || {})]);
+    return c;
+  }
+  function registrarEnvioConsultoria(p, k, d) { const c = movConsultoria(p, k, 'enviado', { data: d.data, para: d.para || '' }); c.sit = 'enviado'; c.enviadoEm = d.data || hoje(); c.retornoEm = ''; }
+  function registrarRetornoConsultoria(p, k, d) {
+    const c = movConsultoria(p, k, 'retorno', { data: d.data, ref: d.ref || '' }); c.sit = 'retornou'; c.retornoEm = d.data || hoje(); c.ref = d.ref || c.ref; c.obs = d.obs || c.obs;
+    // o retorno da consultoria do PGR é o parecer arquivado do passo 12.1
+    if (k === 'pgr' && p.par) { p.par.tem = true; p.par.descricao = 'Retorno da consultoria do PGR em ' + (c.retornoEm || '') + (c.ref ? ' | ' + c.ref : ''); }
+  }
+  function dispensarConsultoria(p, k, just) { const c = movConsultoria(p, k, 'dispensado', { just }); c.sit = 'dispensado'; c.just = just; }
+  function reabrirConsultoria(p, k) { const c = movConsultoria(p, k, 'reaberto'); c.sit = c.enviadoEm && !c.retornoEm ? 'enviado' : 'nao_enviado'; }
+
   // ---------- Gestão de mudança (MOC) ----------
   // O app não faz o MOC (feito em outro sistema): levanta se é necessário e registra se foi feito.
   const MOC_SIT = [['nao_aberto', 'Ainda não aberto'], ['andamento', 'Em andamento'], ['concluido', 'Concluído'], ['dispensado', 'Dispensado (com justificativa)']];
@@ -828,5 +853,5 @@
     return r;
   }
 
-  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, controlaEstoque, unidadeDe, densidadeDe, paraKg, paraLitros, saldoEstoque, sincronizaEstoque, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
+  O.Engine = { emEstoque, estoqueAtivo, registrarEntrada, registrarAjuste, registrarSaida, historicoLocal, analiseRiscoLocal, alternativas, requisitosLocal, gatilhoCMR, contencaoLocal, cpaProduto, volumeAgua, gatilhosLocal, itensDoLocal, gruposCompativeis, novoProduto, ehCarga, rejeitaAuto, cmrCarga, triagem, nr20, combustivel, classeArm, armDoItem, avaliaPar, compatibilidade, compatPar, NIVEL, homologados, sugestoes, gruposSugeridos, divergencias, auditoriaLocal, simplificadaVigente, criteriosSimOk, idadeFds, avaliar, classesDoProduto, itensDoLocal, RES_CONSULTA, NIVEL_GRANEL, compatGranel, analiseTanque, analiseTerminalGranel, CONS, CONS_SIT, consultoriaDe, consultoriaEstado, entraConsultoria, registrarEnvioConsultoria, registrarRetornoConsultoria, dispensarConsultoria, reabrirConsultoria, controlaEstoque, unidadeDe, densidadeDe, paraKg, paraLitros, saldoEstoque, sincronizaEstoque, MOC_SIT, ATENDE, tanqueDe, classe17505, exigenciasTanque, mudancaDe, mudancaSugestao, substituidoPor };
 })(window.O360 = window.O360 || {});

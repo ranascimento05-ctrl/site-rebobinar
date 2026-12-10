@@ -19,6 +19,10 @@ Decisões do responsável do projeto, por tema. Cada item diz o que foi decidido
 - Passo 11 do insumo: obrigatório informar se já está no terminal, quantidade, unidade (e densidade) e local; o resto (quantidade máxima, temperatura máxima, dados de água) é opcional, com ajuda.
 - A decisão reabre sozinha a etapa que ficou sem resposta, em vez de deixar a pergunta para o fim.
 
+## PGR e PCMSO
+- Duas consultorias distintas: ficha própria para cada uma, com quadro de retorno. Quadro de exposição (funções, expostos, frequência, duração) em branco na ficha, sem etapa nova de coleta. Sem resumo em lote dos produtos.
+- Painel consolidado (menu PGR e PCMSO) com filtros por situação e consultoria, impressão e resumo no Painel, para gerenciar o que falta enviar e o que falta retorno.
+
 ## Identidade do app
 - Outros clientes podem usar o app com a **própria logo** (menu, início, documentos). O crédito de autoria "Desenvolvido por Orbit 360 Consultoria" permanece, discreto, sem a logo da Orbit 360.
 
